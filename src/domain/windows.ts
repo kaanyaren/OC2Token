@@ -67,12 +67,14 @@ type CivilDateTime = Readonly<CivilDate & { hour: number; minute: number; second
 
 const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
-const THIRTY_SECONDS_MS = 30 * 1000;
-/** 75-second buckets: 96 per 2 hours. The 2h card's high-resolution range. */
-export const SEVENTY_FIVE_SECONDS_MS = 75 * 1000;
-/** 3-hour buckets: 56 per week (8 per day). The week graph's resolution. */
+const FIFTEEN_SECONDS_MS = 15 * 1000;
+/** 37.5-second buckets: 192 per 2 hours. The 2h card's high-resolution range. */
+export const TWO_HOUR_RANGE_BUCKET_MS = 37_500;
+/** 90-minute buckets: 16 per day, 112 per week. The week graph's resolution. */
+const NINETY_MINUTES_MS = 90 * MINUTE_MS;
+/** 2.5-minute buckets: 576 per 24 hours. The day graph's resolution. */
+const TWO_AND_A_HALF_MINUTES_MS = 150 * 1000;
 const THREE_HOURS_MS = 3 * HOUR_MS;
-const FIVE_MINUTES_MS = 5 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const ISO_WEEK_DAYS = 7;
 const ROLLING_MONTH_DAYS = 30;
@@ -410,7 +412,7 @@ function trendBucketLabel(instant: Date, timezone: string, kind: UsageWindowKind
  * rhythm. Rolling-month buckets use elapsed days.
  *
  * An explicit bucket duration overrides the per-kind default. The 2h
- * high-resolution range uses 75-second buckets on a synthetic day-kind
+ * high-resolution range uses 37.5-second buckets on a synthetic day-kind
  * window; the override keeps that grid aligned to the range start instead of
  * the parent window's midnight grid.
  */
@@ -435,9 +437,9 @@ export function createUsageTrendBuckets(
   };
 
   if (window.kind === "hour") {
-    // Thirty-second buckets: 120 per hour. Fine enough for the derived 15m
-    // range (30 bars) while the hour graph resamples to the same picture.
-    const bucketDuration = bucketDurationMs ?? THIRTY_SECONDS_MS;
+    // Fifteen-second buckets: 240 per hour. Fine enough for the derived 15m
+    // range (60 bars) while the hour graph resamples to the same picture.
+    const bucketDuration = bucketDurationMs ?? FIFTEEN_SECONDS_MS;
     for (let cursor = window.from.getTime(); cursor < window.to.getTime(); cursor += bucketDuration) {
       append(new Date(cursor), new Date(Math.min(window.to.getTime(), cursor + bucketDuration)));
     }
@@ -445,10 +447,12 @@ export function createUsageTrendBuckets(
   }
 
   if (window.kind === "day" || window.kind === "month") {
-    // Three-hour month buckets: 240 per 30 days. Fine enough to see structure
-    // inside multi-day usage while the month graph resamples to the same
-    // picture. Costs ~210 extra per-bucket stats calls per refresh.
-    const bucketDuration = bucketDurationMs ?? (window.kind === "day" ? FIVE_MINUTES_MS : DAY_MS / 8);
+    // Day uses 2.5-minute buckets: 576 per 24 hours, so the derived 5h range
+    // shows 120 bars. Month keeps three-hour buckets: 240 per 30 days, fine
+    // enough to see structure inside multi-day usage while the month graph
+    // resamples to the same picture. Costs ~288 extra per-bucket stats calls
+    // per refresh versus the previous 5-minute day grid.
+    const bucketDuration = bucketDurationMs ?? (window.kind === "day" ? TWO_AND_A_HALF_MINUTES_MS : THREE_HOURS_MS);
     for (let cursor = window.from.getTime(); cursor < window.to.getTime(); cursor += bucketDuration) {
       append(new Date(cursor), new Date(Math.min(window.to.getTime(), cursor + bucketDuration)));
     }
@@ -456,11 +460,11 @@ export function createUsageTrendBuckets(
   }
 
   const localStart = localDateAt(window.from, window.timezone);
-  // Eight 3-hour buckets per local day: 56 per week. Subdividing in elapsed
-  // time from each midnight keeps the per-day rhythm while a DST day only
-  // shortens/lengthens its final bucket. Costs ~49 extra per-bucket stats
+  // Sixteen 90-minute buckets per local day: 112 per week. Subdividing in
+  // elapsed time from each midnight keeps the per-day rhythm while a DST day
+  // only shortens/lengthens its final bucket. Costs ~56 extra per-bucket stats
   // calls per refresh.
-  const weekBucketDuration = bucketDurationMs ?? THREE_HOURS_MS;
+  const weekBucketDuration = bucketDurationMs ?? NINETY_MINUTES_MS;
   for (let day = 0; day < ISO_WEEK_DAYS; day += 1) {
     const dayStart = instantAtLocal(
       { ...addCivilDays(localStart, day), hour: 0, minute: 0, second: 0 },

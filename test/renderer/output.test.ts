@@ -974,7 +974,7 @@ function minuteBuckets(from: Date, count: number, minutes: number, input: number
 }
 
 function derivedFixture() {
-  // NOW 10:00 UTC: hour = [09:00,10:00) in 30s buckets, day = [00:00,24:00).
+  // NOW 10:00 UTC: hour = [09:00,10:00) in 15s buckets, day = [00:00,24:00).
   const windows = Object.values(createUsageWindows(NOW, "UTC"));
   return {
     capturedAt: NOW,
@@ -983,8 +983,8 @@ function derivedFixture() {
     records: [],
     totalsByWindow: {},
     trendsByWindow: {
-      hour: minuteBuckets(new Date("2026-09-02T09:00:00.000Z"), 120, 0.5, 1),
-      day: minuteBuckets(new Date("2026-09-02T00:00:00.000Z"), 288, 5, 2),
+      hour: minuteBuckets(new Date("2026-09-02T09:00:00.000Z"), 240, 0.25, 1),
+      day: minuteBuckets(new Date("2026-09-02T00:00:00.000Z"), 576, 2.5, 2),
     },
     coverage: { complete: true, sessionsDiscovered: 0, sessionsScanned: 0, sessionsSkipped: 0, pagesRead: 0, jobsRetried: 0, provisionalMessages: 0, errors: [] },
   };
@@ -992,14 +992,14 @@ function derivedFixture() {
 
 test("derived sub-windows sum parent trend buckets", () => {
   const snapshot = normalizeDashboardSnapshot(derivedFixture());
-  // 15m = last 30 half-minute buckets x input 1; 30m = last 60.
-  assert.equal(snapshot.derived["15m"].totals.input, 30);
-  assert.equal(snapshot.derived["15m"].trends.length, 30);
-  assert.equal(snapshot.derived["30m"].totals.input, 60);
-  assert.equal(snapshot.derived["30m"].trends.length, 60);
-  // 2h = last 24 five-minute day buckets x input 2.
-  assert.equal(snapshot.derived["2h"].totals.input, 48);
-  assert.equal(snapshot.derived["2h"].trends.length, 24);
+  // 15m = last 60 quarter-minute buckets x input 1; 30m = last 120.
+  assert.equal(snapshot.derived["15m"].totals.input, 60);
+  assert.equal(snapshot.derived["15m"].trends.length, 60);
+  assert.equal(snapshot.derived["30m"].totals.input, 120);
+  assert.equal(snapshot.derived["30m"].trends.length, 120);
+  // 2h = last 48 two-and-a-half-minute day buckets x input 2.
+  assert.equal(snapshot.derived["2h"].totals.input, 96);
+  assert.equal(snapshot.derived["2h"].trends.length, 48);
   assert.equal(snapshot.derived["15m"].unmeasured, undefined);
 });
 
@@ -1009,22 +1009,22 @@ test("derived 2h prefers high-resolution range trends over sliced day buckets", 
   const input = {
     ...base,
     trendsByRange: [
-      { from, to: NOW, trends: minuteBuckets(from, 96, 1.25, 3) },
+      { from, to: NOW, trends: minuteBuckets(from, 192, 0.625, 3) },
       // Near-miss range must not match.
-      { from: new Date("2026-09-02T07:59:00.000Z"), to: NOW, trends: minuteBuckets(from, 96, 1.25, 999) },
+      { from: new Date("2026-09-02T07:59:00.000Z"), to: NOW, trends: minuteBuckets(from, 192, 0.625, 999) },
     ],
   };
   const snapshot = normalizeDashboardSnapshot(input);
-  // 96 buckets at 75s x input 3, not 24 sliced 5-minute buckets x input 2.
-  assert.equal(snapshot.derived["2h"].trends.length, 96);
-  assert.equal(snapshot.derived["2h"].totals.input, 288);
+  // 192 buckets at 37.5s x input 3, not 48 sliced 2.5-minute buckets x input 2.
+  assert.equal(snapshot.derived["2h"].trends.length, 192);
+  assert.equal(snapshot.derived["2h"].totals.input, 576);
 });
 
-test("derived 5h slices sixty five-minute day buckets", () => {
+test("derived 5h slices one hundred twenty 2.5-minute day buckets", () => {
   const snapshot = normalizeDashboardSnapshot(derivedFixture());
-  // 5h = last 60 five-minute day buckets x input 2.
-  assert.equal(snapshot.derived["5h"].trends.length, 60);
-  assert.equal(snapshot.derived["5h"].totals.input, 120);
+  // 5h = last 120 2.5-minute day buckets x input 2.
+  assert.equal(snapshot.derived["5h"].trends.length, 120);
+  assert.equal(snapshot.derived["5h"].totals.input, 240);
   assert.equal(snapshot.derived["5h"].unmeasured, undefined);
   assert.equal(snapshot.derived["5h"].window.label, "last 5 hours");
 });
@@ -1048,8 +1048,8 @@ test("derived sub-windows fall back to records when parent trends are absent", (
   assert.equal(snapshot.derived["15m"].unmeasured, undefined);
   // Both records fall in [08:00,10:00).
   assert.equal(snapshot.derived["2h"].totals.input, 12);
-  // Record-built 2h grid uses 75s buckets: 96 bars, not 24.
-  assert.equal(snapshot.derived["2h"].trends.length, 96);
+  // Record-built 2h grid uses 37.5s buckets: 192 bars, not 48.
+  assert.equal(snapshot.derived["2h"].trends.length, 192);
   // Breakdowns derive from the same records.
   assert.equal(snapshot.derived["15m"].models.length, 1);
   assert.equal(snapshot.derived["15m"].models[0]?.totals.input, 7);
@@ -1167,9 +1167,9 @@ test("derived splits aggregate bucket evidence and union records", () => {
   const snapshot = normalizeDashboardSnapshot(withSplits);
   const providers = snapshot.derived["15m"].providers;
   const names = providers.map((entry) => entry.name).sort();
-  // Bucket evidence (opencode-go: 15 x input 1) unions record evidence (codex: 7).
+  // Bucket evidence (opencode-go: 60 x input 1) unions record evidence (codex: 7).
   assert.deepEqual(names, ["codex", "opencode-go"]);
-  assert.equal(providers.find((entry) => entry.name === "opencode-go")?.totals.input, 30);
+  assert.equal(providers.find((entry) => entry.name === "opencode-go")?.totals.input, 60);
   assert.equal(providers.find((entry) => entry.name === "codex")?.totals.input, 7);
   const models = snapshot.derived["15m"].models.map((entry) => entry.name).sort();
   assert.deepEqual(models, ["codex/model", "space-bunny-free"]);

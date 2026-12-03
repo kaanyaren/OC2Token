@@ -6,7 +6,7 @@ import type {
   UsageWindow,
   UsageWindowKind,
 } from "../../domain/index.js";
-import { USAGE_WINDOW_KINDS, SEVENTY_FIVE_SECONDS_MS, createUsageTrendBuckets } from "../../domain/index.js";
+import { USAGE_WINDOW_KINDS, TWO_HOUR_RANGE_BUCKET_MS, createUsageTrendBuckets } from "../../domain/index.js";
 import {
   costForTokens,
   estimatedCost,
@@ -557,25 +557,25 @@ function deriveTrends(
 ): ReadonlyArray<TrendBucket> {
   if (!Array.isArray(root.records)) return [];
   const duration = window.to.getTime() - window.from.getTime();
-  // Mirrors createUsageTrendBuckets: 30s hour and 3h month buckets keep
+  // Mirrors createUsageTrendBuckets: 15s hour and 3h month buckets keep
   // record-built trends interchangeable with collected ones. Record-built
-  // day grids use the same 75s grain as the collected 2h range (96 bars per
-  // 2 hours) so the 2h card slices 96 bars from either source; the day graph
+  // day grids use the same 37.5s grain as the collected 2h range (192 bars per
+  // 2 hours) so the 2h card slices 192 bars from either source; the day graph
   // resamples to the same picture. Record grids cost no API calls, only
-  // in-memory buckets. The day cap covers a 25-hour DST day (1200 buckets);
-  // the week cap covers a 169-hour DST week (57 buckets). The week grid is
+  // in-memory buckets. The day cap covers a 25-hour DST day (2400 buckets);
+  // the week cap covers a 169-hour DST week (113 buckets). The week grid is
   // reused from createUsageTrendBuckets (midnight-anchored) so record
   // assignment matches collected stats buckets exactly, including the
   // irregular final bucket on DST transition days.
   const weekGrid = kind === "week" ? createUsageTrendBuckets(window) : undefined;
   const bucketDuration = kind === "hour"
-    ? 30 * 1000
+    ? 15 * 1000
     : kind === "day"
-      ? SEVENTY_FIVE_SECONDS_MS
+      ? TWO_HOUR_RANGE_BUCKET_MS
       : kind === "week" || kind === "month"
         ? 3 * 60 * 60 * 1000
         : 24 * 60 * 60 * 1000;
-  const maxBucketCount = kind === "hour" ? 120 : kind === "day" ? 1200 : kind === "week" ? 60 : kind === "month" ? 240 : 7;
+  const maxBucketCount = kind === "hour" ? 240 : kind === "day" ? 2400 : kind === "week" ? 120 : kind === "month" ? 240 : 7;
   const bucketCount = Math.max(1, Math.min(maxBucketCount, Math.ceil(duration / bucketDuration)));
   const values = weekGrid !== undefined
     ? weekGrid.map((bucket) => ({
@@ -953,7 +953,7 @@ function deriveSubWindow(
   });
   const inRangeHasData = inRange.some((bucket) => bucket.totals.recorded_total > 0);
   const parentHasData = parent.trends.some((bucket) => bucket.totals.recorded_total > 0);
-  // Collected high-resolution range trends (the 2h card's 75s buckets) take
+  // Collected high-resolution range trends (the 2h card's 37.5s buckets) take
   // precedence over sliced parent buckets when their instants match exactly.
   const ranged = rangeTrendsFor(root, from, to);
   const rangedHasData = ranged?.some((bucket) => bucket.totals.recorded_total > 0) ?? false;

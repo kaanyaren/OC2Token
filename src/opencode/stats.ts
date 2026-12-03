@@ -14,7 +14,7 @@ import {
   type UsageTotals,
   type UsageWindowKind,
   type UsageBreakdownsByWindow,
-  SEVENTY_FIVE_SECONDS_MS,
+  TWO_HOUR_RANGE_BUCKET_MS,
   createUsageTrendBuckets,
   type UsageTrendBucket,
   type UsageTrendsByWindow,
@@ -292,12 +292,12 @@ export class OpenCodeStatsSource implements UsageSource {
       }
     }
 
-    // High-resolution trends for the dashboard-only 2h card: 96 buckets at
-    // 75 seconds instead of 24 sliced day buckets at 5 minutes. Skipped when
-    // the day parent is empty so an idle day costs no extra calls; per-bucket
-    // failures degrade to a gapped (partial) range like window trends. The
-    // renderer matches this by exact from/to instants and falls back to
-    // slicing the parent day buckets when it is absent (old caches).
+    // High-resolution trends for the dashboard-only 2h card: 192 buckets at
+    // 37.5 seconds instead of 48 sliced day buckets at 2.5 minutes. Skipped
+    // when the day parent is empty so an idle day costs no extra calls;
+    // per-bucket failures degrade to a gapped (partial) range like window
+    // trends. The renderer matches this by exact from/to instants and falls
+    // back to slicing the parent day buckets when it is absent (old caches).
     const trendsByRange: RangeTrends[] = [];
     {
       throwIfAborted(request.signal);
@@ -310,7 +310,7 @@ export class OpenCodeStatsSource implements UsageSource {
           this.transport,
           { ...dayWindow, from, to, label: "last 120 minutes" },
           { project: request.project, signal: request.signal },
-          SEVENTY_FIVE_SECONDS_MS,
+          TWO_HOUR_RANGE_BUCKET_MS,
         );
         if (trends.length > 0) trendsByRange.push({ from, to, trends: [...trends] });
       }

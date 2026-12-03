@@ -198,20 +198,21 @@ test("HybridUsageSource uses stats when every requested range is exact", async (
   assert.equal(result.records.length, 0);
   assert.deepEqual(transport.statsCalls, ["hour", "day", "week", "month"]);
   assert.deepEqual(transport.trendCalls, [
-    ...Array.from({ length: 120 }, () => "hour" as const),
-     ...Array.from({ length: 288 }, () => "day" as const),
-    ...Array.from({ length: 56 }, () => "week" as const),
+    ...Array.from({ length: 240 }, () => "hour" as const),
+    ...Array.from({ length: 576 }, () => "day" as const),
+    ...Array.from({ length: 112 }, () => "week" as const),
     ...Array.from({ length: 240 }, () => "month" as const),
-    // High-resolution 2h range: 96 buckets at 75 seconds (4x the 24 sliced
-    // 5-minute day buckets), fetched after the day parent proves non-empty.
-    ...Array.from({ length: 96 }, () => "day" as const),
+    // High-resolution 2h range: 192 buckets at 37.5 seconds (4x the 48
+    // sliced 2.5-minute day buckets), fetched after the day parent proves
+    // non-empty.
+    ...Array.from({ length: 192 }, () => "day" as const),
   ]);
-  assert.equal(result.trendsByWindow?.hour?.length, 120);
-  assert.equal(result.trendsByWindow?.day?.length, 288);
-  assert.equal(result.trendsByWindow?.week?.length, 56);
+  assert.equal(result.trendsByWindow?.hour?.length, 240);
+  assert.equal(result.trendsByWindow?.day?.length, 576);
+  assert.equal(result.trendsByWindow?.week?.length, 112);
   assert.equal(result.trendsByWindow?.month?.length, 240);
   assert.equal(result.trendsByRange?.length, 1);
-  assert.equal(result.trendsByRange?.[0]?.trends.length, 96);
+  assert.equal(result.trendsByRange?.[0]?.trends.length, 192);
   assert.equal(transport.sessionCalls.length, 0);
   assert.equal(result.totalsByWindow.hour?.recorded_total, 101);
   assert.equal(result.totalsByWindow.day?.recorded_total, 102);
@@ -236,7 +237,7 @@ test("OpenCodeStatsSource bounds concurrent trend requests", async () => {
   const transport = new BoundedStatsTransport();
   const result = await new OpenCodeStatsSource(transport).collect(request());
 
-  assert.equal(result.trendsByWindow?.day?.length, 288);
+  assert.equal(result.trendsByWindow?.day?.length, 576);
   assert.ok(transport.maxActive <= 4);
 });
 
@@ -381,9 +382,9 @@ test("UnifiedUsageSource retains OpenCode stats totals and trends", async () => 
 
   assert.equal(result.totalsByWindow.hour?.recorded_total, 101);
   assert.equal(result.totalsByWindow.day?.recorded_total, 102);
-  assert.equal(result.trendsByWindow?.hour?.length, 120);
-  assert.equal(result.trendsByWindow?.day?.length, 288);
-  assert.equal(result.trendsByWindow?.week?.length, 56);
+  assert.equal(result.trendsByWindow?.hour?.length, 240);
+  assert.equal(result.trendsByWindow?.day?.length, 576);
+  assert.equal(result.trendsByWindow?.week?.length, 112);
 });
 
 test("CachedUsageSource persists a partial result without presenting it as complete", async () => {
