@@ -564,7 +564,7 @@ function renderTrend(
     }
   }
 
-  const levels = 5;
+  const levels = 8;
   // Y axis: each row is labeled with its threshold value, zero on the axis
   // rule. Labels use the compact count so the axis stays narrow.
   const levelLabels = Array.from({ length: levels }, (_, row) =>

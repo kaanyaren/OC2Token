@@ -454,7 +454,7 @@ test("theme updates cannot make plain or machine-readable output depend on ANSI"
 });
 
 test("trend panel renders a graph rather than one textual row per bucket", () => {
-  const trends = Array.from({ length: 8 }, (_, index) => ({
+  const trends = Array.from({ length: 24 }, (_, index) => ({
     label: `bucket-${index}`,
     totals: toUsageTotals({
       input: (index + 1) * 10,
@@ -480,6 +480,8 @@ test("trend panel renders a graph rather than one textual row per bucket", () =>
     trendPanel.split("\n").filter((line) => line.trim().length > 0).length < trends.length + 2,
     "graph must not render one full text row for every bucket",
   );
+  // 8 graph rows (5 × 1.5 rounded up) + the zero axis row carry the "│" axis.
+  assert.equal(trendPanel.split("\n").filter((line) => line.includes("│")).length, 9);
   assert.doesNotMatch(trendPanel, /bucket-0/);
 });
 
@@ -1385,7 +1387,7 @@ test("trend graph shows a y axis with threshold labels and zero", () => {
   const input = fixture({ trends: { day: [{ label: "09:00", totals: toUsageTotals({ input: 100, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }) }] } });
   const plain = renderDashboard(input, { isTTY: false, color: false, width: 100, selectedWindow: "day" });
   const start = plain.indexOf("Trend · today");
-  const panel = plain.slice(start, start + 800);
+  const panel = plain.slice(start, start + 1600);
   // Axis separator plus top (max) and bottom (0) labels.
   assert.match(panel, /│/);
   assert.match(panel, /100/);
