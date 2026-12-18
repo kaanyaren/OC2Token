@@ -112,9 +112,10 @@ function truncateVisible(value: string, width: number): string {
 
 function colorizeBreakdown(value: string, enabled: boolean, underline = false): string {
   if (!enabled || value.length === 0) return value;
-  // Breakdown arrives as gap-separated tokens like "IN 100    OUT 20    CACHE 0".
-  // truncateExact can cut the string mid-token ("IN 100    OU…"), so color each
-  // segment from its label to the next multi-space gap (or end of string).
+  // Breakdown arrives as gap-separated tokens like "IN 100    OUT 20    CACHE 0"
+  // or compact "IN 100 OUT 20 C 0". truncateExact can cut the string mid-token
+  // ("IN 100    OU…"), so color each segment from its label to the next gap,
+  // next label, or end of string.
   // Alternatives are longest-first with a trailing-letter guard so truncated
   // fragments ("OU", "CAC") still match without false positives inside words.
   // Legacy short forms ("I", "In", …) are kept as fallbacks.
@@ -123,14 +124,15 @@ function colorizeBreakdown(value: string, enabled: boolean, underline = false): 
     { labels: ["OUT", "Out", "OU", "O"], fn: underline ? themeOutUnderline : themeOut },
     { labels: ["CACHE", "Cache", "CACH", "CAC", "CA", "C"], fn: underline ? themeCacheUnderline : themeCache },
   ];
+  const nextLabel = new RegExp(`\\s+(?=(?:${specs.flatMap((spec) => spec.labels).join("|")})(?![A-Za-z]))`);
   let result = value;
   for (const spec of specs) {
     const match = new RegExp(`\\b(?:${spec.labels.join("|")})(?![A-Za-z])`).exec(result);
     if (!match || match.index === undefined) continue;
     const start = match.index;
     const tail = result.slice(start);
-    const gap = tail.search(/\s{2,}/);
-    const end = gap === -1 ? result.length : start + gap;
+    const stops = [tail.search(/\s{2,}/), tail.search(nextLabel)].filter((index) => index !== -1);
+    const end = stops.length === 0 ? result.length : start + Math.min(...stops);
     result = result.slice(0, start) + spec.fn(result.slice(start, end), enabled) + result.slice(end);
   }
   return result;
@@ -228,12 +230,11 @@ function cardLines(
     ? "No sub-range data recorded."
     : formatTokenBreakdown(window.totals);
   // Preserve the 4-space gaps ("    ") — truncate() would collapse them via safeLabel.
-  // Adaptively fall back to 2 spaces when the 4-space layout doesn't fit.
+  // Fall back to compact ("IN x OUT y C z") when the 4-space layout doesn't fit.
   let displayComponents = rawComponents;
   if (lineWidth(rawComponents) > inner) {
-    const fallback = rawComponents.replaceAll("    ", "  ");
-    if (lineWidth(fallback) <= inner) displayComponents = fallback;
-    else displayComponents = truncateExact(rawComponents, inner);
+    const compact = rawComponents.replace("CACHE ", "C ").replaceAll("    ", " ");
+    displayComponents = lineWidth(compact) <= inner ? compact : truncateExact(compact, inner);
   }
   const title = `${selected ? "▶" : "·"} ${cardTitle(kind)}`;
   const frame = (value: string): string => `│${pad(value, inner)}│`;

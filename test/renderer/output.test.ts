@@ -157,6 +157,38 @@ test("very narrow dashboard uses one column and contains the navigation footer",
   assert.doesNotMatch(output, /\u001b\[/);
 });
 
+test("narrow cards use compact breakdown with each segment colored", () => {
+  const wide = renderDashboard(fixture(), { isTTY: true, color: false, width: 100, now: NOW });
+  assert.ok(wide.includes("IN 100    OUT 23    CACHE 9"));
+
+  for (const width of [30, 50, 60]) {
+    const output = renderDashboard(fixture(), { isTTY: true, color: false, width, now: NOW });
+    assert.equal(output.split("IN 100 OUT 23 C 9").length - 1, 3);
+    assert.ok(!output.includes("IN 100    OUT 23"));
+    assert.ok(output.split("\n").filter((line) => line.includes("│IN 100")).every((line) => !line.includes("…")));
+    assert.ok(output.split("\n").every((line) => [...line].length <= width));
+  }
+
+  const previousNoColor = process.env.NO_COLOR;
+  delete process.env.NO_COLOR;
+  let colored: string;
+  try {
+    colored = renderDashboard(fixture(), {
+      isTTY: true,
+      ansi: true,
+      color: true,
+      width: 50,
+      now: NOW,
+    });
+  } finally {
+    if (previousNoColor === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = previousNoColor;
+  }
+  assert.ok(colored.includes(
+    `${ANSI.underline}${ANSI.cyan}IN 100${ANSI.reset} ${ANSI.underline}${ANSI.orange}OUT 23${ANSI.reset} ${ANSI.underline}${ANSI.green}C 9${ANSI.reset}`,
+  ));
+});
+
 test("dashboard applies a two-character outer gutter", () => {
   const output = renderDashboard(fixture(), { isTTY: true, color: false, width: 100, now: NOW });
   for (const line of output.split("\n")) {
