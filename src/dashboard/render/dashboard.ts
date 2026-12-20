@@ -204,6 +204,21 @@ function formatAverageTps(outputTokens: number, elapsedMs: number): string {
   return value >= 1_000 ? formatTokenCount(value) : value.toFixed(1);
 }
 
+/** Sum durations of trend buckets that actually recorded token usage. */
+function activeDurationMs(window: DashboardWindow, now: Date): number {
+  const cutoff = Math.min(now.getTime(), window.window.to.getTime());
+  const windowStart = window.window.from.getTime();
+  let total = 0;
+  for (const bucket of window.trends) {
+    if (bucket.totals.recorded_total <= 0) continue;
+    if (bucket.from === undefined || bucket.to === undefined) continue;
+    const from = Math.max(windowStart, new Date(bucket.from).getTime());
+    const to = Math.min(cutoff, new Date(bucket.to).getTime());
+    if (Number.isFinite(from) && Number.isFinite(to) && to > from) total += to - from;
+  }
+  return total;
+}
+
 function cardLines(
   kind: DashboardCardKind,
   window: DashboardWindow,
@@ -258,9 +273,10 @@ function cardLines(
   ];
   const costLine = costParts.find((line) => lineWidth(line) <= inner) ?? truncateExact(costParts.at(-1)!, inner);
   const elapsedMs = Math.max(0, Math.min(now.getTime(), window.window.to.getTime()) - window.window.from.getTime());
+  const activeMs = activeDurationMs(window, now);
   const averageTps = window.unmeasured === true
     ? "n/a"
-    : formatAverageTps(window.totals.output + window.totals.reasoning, elapsedMs);
+    : formatAverageTps(window.totals.output + window.totals.reasoning, activeMs > 0 ? activeMs : elapsedMs);
   const tpsValue = averageTps === "n/a" || averageTps === "—" ? averageTps : `${averageTps} tok/s`;
   const tpsParts = [
     `${themePurple("Avg TPS", color, true)}  ${themeCyan(tpsValue, color)}`,

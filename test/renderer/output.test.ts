@@ -758,15 +758,25 @@ test("cards show the cache ratio after estimated cost", () => {
   assert.match(plain, /E\. Cost\s+\$[\d.]+\s+·\s+CCH 4%/);
 });
 
-test("cards show average TPS for each card period", () => {
+test("cards show average TPS over active usage time only", () => {
+  const record = createUsageRecord({
+    sessionID: "session-1",
+    messageID: "message-1",
+    createdAt: new Date("2026-09-02T09:55:00.000Z"),
+    model: "openai/gpt-5",
+    tokens: { input: 0, output: 3600, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
+    observedAt: NOW,
+    completeness: "final",
+  });
   const totals = toUsageTotals({ input: 0, output: 3600, reasoning: 0, cacheRead: 0, cacheWrite: 0 });
   const plain = renderDashboard(fixture({
+    records: [record],
     totalsByWindow: { hour: totals, day: totals, week: totals, month: totals },
   }), { isTTY: false, color: false, width: 140, selectedWindow: "day", now: NOW });
-  // Hour: 3,600 output tokens over 3,600 seconds.
-  assert.match(plain, /Avg TPS\s+1\.0 tok\/s/);
-  // Day: 3,600 over 13 elapsed hours (Europe/Istanbul local midnight to NOW).
-  assert.match(plain, /Avg TPS\s+0\.1 tok\/s/);
+  // Hour: one active 15-second bucket -> 3,600 / 15.
+  assert.match(plain, /Avg TPS\s+240\.0 tok\/s/);
+  // Day: one active 37.5-second record bucket -> 3,600 / 37.5.
+  assert.match(plain, /Avg TPS\s+96\.0 tok\/s/);
 });
 
 test("breakdown tables show the cache ratio before cost", () => {
