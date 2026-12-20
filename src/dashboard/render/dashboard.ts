@@ -196,12 +196,21 @@ function providerAccent(name: string, color: boolean, bright = false): (value: s
   return (value: string) => themePurple(value, color, bright);
 }
 
+function formatAverageTps(outputTokens: number, elapsedMs: number): string {
+  if (!Number.isFinite(outputTokens) || !Number.isFinite(elapsedMs) || outputTokens < 0 || elapsedMs <= 0) {
+    return "—";
+  }
+  const value = outputTokens / (elapsedMs / 1_000);
+  return value >= 1_000 ? formatTokenCount(value) : value.toFixed(1);
+}
+
 function cardLines(
   kind: DashboardCardKind,
   window: DashboardWindow,
   width: number,
   color: boolean,
   selected: boolean,
+  now: Date,
 ): string[] {
   const inner = Math.max(1, width - 2);
   const borderColor = selected ? ANSI.orange : ANSI.purpleDeep;
@@ -238,22 +247,34 @@ function cardLines(
   }
   const title = `${selected ? "▶" : "·"} ${cardTitle(kind)}`;
   const frame = (value: string): string => `│${pad(value, inner)}│`;
-  const costLabel = inner < 15 ? "Cost" : "Est. cost";
+  const costLabel = inner < 15 ? "Cost" : "E. Cost";
   const costValue = formatCost(window.cost);
   const cacheRatio = formatCacheRatio(window.totals);
   // Keep the cache ratio after the cost without overflowing the card border.
   const costParts = [
-    `${themePurple(costLabel, color, true)}  ${themeCost(costValue, color)} · ${themePurple("Cache", color, true)} ${themeCache(cacheRatio, color)}`,
-    `${themeCost(costValue, color)} · ${themePurple("Cache", color, true)} ${themeCache(cacheRatio, color)}`,
+    `${themePurple(costLabel, color, true)}  ${themeCost(costValue, color)} · ${themePurple("CCH", color, true)} ${themeCache(cacheRatio, color)}`,
+    `${themeCost(costValue, color)} · ${themePurple("CCH", color, true)} ${themeCache(cacheRatio, color)}`,
     `${themeCost(costValue, color)} ${themeCache(cacheRatio, color)}`,
   ];
   const costLine = costParts.find((line) => lineWidth(line) <= inner) ?? truncateExact(costParts.at(-1)!, inner);
+  const elapsedMs = Math.max(0, Math.min(now.getTime(), window.window.to.getTime()) - window.window.from.getTime());
+  const averageTps = window.unmeasured === true
+    ? "n/a"
+    : formatAverageTps(window.totals.output + window.totals.reasoning, elapsedMs);
+  const tpsValue = averageTps === "n/a" || averageTps === "—" ? averageTps : `${averageTps} tok/s`;
+  const tpsParts = [
+    `${themePurple("Avg TPS", color, true)}  ${themeCyan(tpsValue, color)}`,
+    `${themePurple("TPS", color, true)} ${themeCyan(tpsValue, color)}`,
+    `${themePurple("TPS", color, true)} ${themeCyan(averageTps, color)}`,
+  ];
+  const tpsLine = tpsParts.find((line) => lineWidth(line) <= inner) ?? truncateExact(tpsParts.at(-1)!, inner);
   const lines = [
     paint(border(width, "╭", "─", "╮"), borderColor, color),
     frame(emphasis(themeWhite(truncate(title, inner), color, true), color)),
     frame(first),
     frame(colorizeBreakdown(truncateExact(displayComponents, inner), color, true)),
     frame(pad(costLine, inner)),
+    frame(pad(tpsLine, inner)),
     paint(border(width, "╰", "─", "╯"), borderColor, color),
   ];
   return lines;
@@ -268,7 +289,7 @@ function composeCards(cards: string[][], gap = 2): string[] {
 }
 
 const HEADER_LINES = 2;
-const CARD_LINES = 6;
+const CARD_LINES = 7;
 const CARD_GAP = 2;
 /** Comfortable card width; layouts keep cards at/above this while possible. */
 const CARD_MIN_WIDTH = 27;
@@ -1345,6 +1366,7 @@ export function renderDashboard(
     cardWidth,
     color,
     selected === kind,
+    now,
   ));
 
   if (grid.columns > 1) {

@@ -755,7 +755,18 @@ test("breakdown table at or below threshold renders normally with no collapse UI
 test("cards show the cache ratio after estimated cost", () => {
   const plain = renderDashboard(fixture(), { isTTY: false, color: false, width: 140, selectedWindow: "day", now: NOW });
   // input 100 + cacheRead 4 + cacheWrite 5 => 4%.
-  assert.match(plain, /Est\. cost\s+\$[\d.]+\s+·\s+Cache 4%/);
+  assert.match(plain, /E\. Cost\s+\$[\d.]+\s+·\s+CCH 4%/);
+});
+
+test("cards show average TPS for each card period", () => {
+  const totals = toUsageTotals({ input: 0, output: 3600, reasoning: 0, cacheRead: 0, cacheWrite: 0 });
+  const plain = renderDashboard(fixture({
+    totalsByWindow: { hour: totals, day: totals, week: totals, month: totals },
+  }), { isTTY: false, color: false, width: 140, selectedWindow: "day", now: NOW });
+  // Hour: 3,600 output tokens over 3,600 seconds.
+  assert.match(plain, /Avg TPS\s+1\.0 tok\/s/);
+  // Day: 3,600 over 13 elapsed hours (Europe/Istanbul local midnight to NOW).
+  assert.match(plain, /Avg TPS\s+0\.1 tok\/s/);
 });
 
 test("breakdown tables show the cache ratio before cost", () => {
