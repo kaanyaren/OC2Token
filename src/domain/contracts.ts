@@ -254,6 +254,8 @@ export interface OpenCodeProject {
   readonly id: string;
   readonly canonical: string;
   readonly name?: string;
+  /** Last observed project activity when the server reports it. */
+  readonly lastActiveAt?: Date;
 }
 
 export interface OpenCodeSessionStats {

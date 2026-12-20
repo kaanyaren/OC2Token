@@ -482,10 +482,16 @@ function parseProject(value: unknown, index: number): OpenCodeProject {
     throw new DomainError("invalid-data", `projects.data[${index}] is missing canonical`);
   }
   const name = typeof value.name === "string" && value.name.length > 0 ? value.name : undefined;
+  const active = isRecord(value.time) ? value.time.active : undefined;
+  const lastActiveAt =
+    typeof active === "number" && Number.isFinite(active) && active >= 0
+      ? new Date(active)
+      : undefined;
   return {
     id: value.id,
     canonical: value.canonical,
     ...(name === undefined ? {} : { name }),
+    ...(lastActiveAt === undefined ? {} : { lastActiveAt }),
   };
 }
 

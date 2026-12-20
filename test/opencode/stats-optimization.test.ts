@@ -62,7 +62,12 @@ function isAggregateWindow(window: UsageWindow): boolean {
 class RecordingStatsTransport implements OpenCodeTransport {
   readonly calls: Array<{ readonly window: UsageWindow; readonly project?: string; readonly key: string }> = [];
   fingerprint = "fp-1";
-  projects: ReadonlyArray<{ readonly id: string; readonly canonical: string }> = [];
+  projects: ReadonlyArray<{
+    readonly id: string;
+    readonly canonical: string;
+    readonly lastActiveAt?: Date;
+  }> = [];
+  activeProjectIds: ReadonlySet<string> | undefined;
   delayMs = 0;
   activeTrends = 0;
   maxActiveTrends = 0;
@@ -101,6 +106,16 @@ class RecordingStatsTransport implements OpenCodeTransport {
     try {
       if (this.delayMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+      }
+      if (
+        project !== undefined &&
+        this.activeProjectIds !== undefined &&
+        !this.activeProjectIds.has(project)
+      ) {
+        return {
+          ...statsResult(window),
+          totals: toUsageTotals({ input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }),
+        };
       }
       return statsResult(window);
     } finally {
@@ -178,6 +193,64 @@ test(
     );
   },
 );
+
+test("project stats query only active projects outside the discovery window", async () => {
+  const transport = new RecordingStatsTransport();
+  transport.projects = Array.from({ length: 8 }, (_, index) => ({
+    id: `project-${index}`,
+    canonical: `project-${index}`,
+  }));
+  transport.activeProjectIds = new Set(["project-1", "project-3"]);
+
+  const result = await new OpenCodeStatsSource(transport).collect(request());
+
+  const projectCalls = transport.calls.filter((call) => call.project !== undefined);
+  // Month discovery queries all 8 projects once; hour/day/week + 4 derived
+  // ranges query only the 2 active projects.
+  assert.equal(projectCalls.length, 8 + 7 * 2);
+  assert.equal(result.projectsByWindow?.month?.length, 2);
+  assert.equal(result.projectsByWindow?.day?.length, 2);
+  assert.equal(result.projectSplitsByRange?.length, 4);
+  assert.equal(
+    projectCalls.some((call) => call.window.kind !== "month" && call.project === "project-0"),
+    false,
+  );
+});
+
+test("project discovery skips projects whose last activity is outside the range", async () => {
+  const transport = new RecordingStatsTransport();
+  transport.projects = [
+    ...Array.from({ length: 6 }, (_, index) => ({
+      id: `recent-${index}`,
+      canonical: `recent-${index}`,
+      lastActiveAt: new Date(NOW.getTime() - 60 * 60 * 1000),
+    })),
+    {
+      id: "stale-month",
+      canonical: "stale-month",
+      lastActiveAt: new Date(NOW.getTime() - 10 * 24 * 60 * 60 * 1000),
+    },
+    {
+      id: "stale-all",
+      canonical: "stale-all",
+      lastActiveAt: new Date(NOW.getTime() - 60 * 24 * 60 * 60 * 1000),
+    },
+  ];
+
+  const result = await new OpenCodeStatsSource(transport).collect(request());
+  const projectCalls = transport.calls.filter((call) => call.project !== undefined);
+
+  // stale-all is older than month + 24h margin: never queried.
+  assert.equal(projectCalls.some((call) => call.project === "stale-all"), false);
+  // stale-month is queried once for month discovery, never for narrower windows.
+  assert.equal(projectCalls.filter((call) => call.project === "stale-month").length, 1);
+  assert.equal(
+    projectCalls.some((call) => call.project === "stale-month" && call.window.kind !== "month"),
+    false,
+  );
+  assert.equal(result.projectsByWindow?.month?.length, 7);
+  assert.equal(result.projectsByWindow?.day?.length, 6);
+});
 
 test(
   "trend cache reuses historical aligned buckets, fetches recent buckets, and skips future buckets",

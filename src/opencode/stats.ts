@@ -44,6 +44,8 @@ const TREND_WORKERS = 16;
 const PROJECT_WORKERS = 8;
 /** Cached buckets must be at least this old relative to both captures. */
 const TREND_CACHE_MIN_AGE_MS = 5 * 60 * 1000;
+/** Keep projects whose reported last activity is within one day of a range. */
+const PROJECT_ACTIVITY_MARGIN_MS = 24 * 60 * 60 * 1000;
 
 type Limiter = <T>(signal: AbortSignal | undefined, task: () => Promise<T>) => Promise<T>;
 
@@ -136,6 +138,49 @@ function withStatsBreakdownCosts(
 interface TrendBucketCache {
   readonly cacheCapturedAtMs: number;
   readonly buckets: ReadonlyMap<string, UsageTrendBucket>;
+}
+
+interface ProjectBreakdownResult {
+  readonly breakdowns: ReadonlyArray<UsageBreakdown>;
+  readonly activeProjectIds: ReadonlyArray<string>;
+}
+
+/**
+ * Pick the widest requested window whose past range contains every other
+ * requested window's past range. Project activity in that window is a superset
+ * of the narrower windows, so it can seed a safe active-project filter.
+ */
+function projectsActiveSince(
+  projects: ReadonlyArray<OpenCodeProject>,
+  fromMs: number,
+): ReadonlyArray<OpenCodeProject> {
+  const cutoff = fromMs - PROJECT_ACTIVITY_MARGIN_MS;
+  return projects.filter(
+    (project) =>
+      project.lastActiveAt === undefined ||
+      !Number.isFinite(project.lastActiveAt.getTime()) ||
+      project.lastActiveAt.getTime() >= cutoff,
+  );
+}
+
+function selectProjectDiscoveryWindow(
+  windows: ReadonlyArray<CollectionRequest["windows"][number]>,
+  capturedAtMs: number,
+): CollectionRequest["windows"][number] | undefined {
+  const past = (window: CollectionRequest["windows"][number]): { from: number; to: number } => ({
+    from: window.from.getTime(),
+    to: Math.min(window.to.getTime(), capturedAtMs),
+  });
+  const candidates = [...windows].sort((left, right) => right.to.getTime() - right.from.getTime() - (left.to.getTime() - left.from.getTime()));
+  for (const candidate of candidates) {
+    const candidatePast = past(candidate);
+    const coversAll = windows.every((window) => {
+      const windowPast = past(window);
+      return windowPast.from >= candidatePast.from && windowPast.to <= candidatePast.to;
+    });
+    if (coversAll) return candidate;
+  }
+  return undefined;
 }
 
 interface TrendCacheLookup {
@@ -235,8 +280,8 @@ async function collectProjectBreakdowns(
   projects: ReadonlyArray<OpenCodeProject>,
   limiter: Limiter,
   signal?: AbortSignal,
-): Promise<ReadonlyArray<UsageBreakdown>> {
-  if (projects.length === 0) return [];
+): Promise<ProjectBreakdownResult> {
+  if (projects.length === 0) return { breakdowns: [], activeProjectIds: [] };
   const results: Array<UsageBreakdown | undefined> = new Array(projects.length);
 
   await Promise.all(projects.map(async (project, index) => {
@@ -263,9 +308,16 @@ async function collectProjectBreakdowns(
     }
   }));
   throwIfAborted(signal);
-  return results
-    .filter((value): value is UsageBreakdown => value !== undefined)
-    .sort((a, b) => b.totals.recorded_total - a.totals.recorded_total || a.name.localeCompare(b.name));
+  const activeProjectIds: string[] = [];
+  for (let index = 0; index < projects.length; index += 1) {
+    if (results[index] !== undefined) activeProjectIds.push(projects[index]!.id);
+  }
+  return {
+    breakdowns: results
+      .filter((value): value is UsageBreakdown => value !== undefined)
+      .sort((a, b) => b.totals.recorded_total - a.totals.recorded_total || a.name.localeCompare(b.name)),
+    activeProjectIds,
+  };
 }
 
 async function collectTrendBuckets(
@@ -455,36 +507,6 @@ export class OpenCodeStatsSource implements UsageSource {
       return { kind: window.kind, trends };
     });
 
-    const projectWindowPromises = request.windows.map(async (window) => {
-      const parent = totalsByWindow[window.kind];
-      if (allProjects.length === 0 || parent === undefined || parent.recorded_total === 0) {
-        return { kind: window.kind, breakdowns: [] as ReadonlyArray<UsageBreakdown> };
-      }
-      const breakdowns = await collectProjectBreakdowns(
-        this.transport,
-        window,
-        allProjects,
-        projectLimiter,
-        request.signal,
-      );
-      return { kind: window.kind, breakdowns };
-    });
-
-    const rangeProjectPromises = projectRanges.map(async ({ minutes, parent }) => {
-      throwIfAborted(request.signal);
-      if (allProjects.length === 0 || parent === undefined || parent.recorded_total === 0) return undefined;
-      const from = new Date(now - minutes * 60 * 1000);
-      const to = new Date(now);
-      const breakdowns = await collectProjectBreakdowns(
-        this.transport,
-        { kind: "hour", semantics: "rolling-hour", timezone: rangeTimezone, from, to, label: `last ${minutes} minutes` },
-        allProjects,
-        projectLimiter,
-        request.signal,
-      );
-      return breakdowns.length > 0 ? { from, to, projects: breakdowns } : undefined;
-    });
-
     // High-resolution trends for the dashboard-only 2h card: 192 buckets at
     // 37.5 seconds instead of 48 sliced day buckets at 2.5 minutes. Skipped
     // when the day parent is empty so an idle day costs no extra calls;
@@ -508,6 +530,82 @@ export class OpenCodeStatsSource implements UsageSource {
       );
       return trends.length > 0 ? { from, to, trends: [...trends] } : undefined;
     })();
+
+    // Discover active projects once in the widest requested window (normally
+    // month). Every narrower window and derived range is a subset of its past
+    // range, so querying the other all-time projects there would only return
+    // zeros. Falls back to querying every project when no window contains all
+    // requested past ranges.
+    const discoveryWindow = selectProjectDiscoveryWindow(request.windows, capturedAtMs);
+    const discoveryParent = discoveryWindow === undefined ? undefined : totalsByWindow[discoveryWindow.kind];
+    const discoveryCandidates = discoveryWindow === undefined
+      ? allProjects
+      : projectsActiveSince(allProjects, discoveryWindow.from.getTime());
+    let discoveryProject: ProjectBreakdownResult = { breakdowns: [], activeProjectIds: [] };
+    if (
+      discoveryCandidates.length > 0 &&
+      discoveryWindow !== undefined &&
+      discoveryParent !== undefined &&
+      discoveryParent.recorded_total > 0
+    ) {
+      discoveryProject = await collectProjectBreakdowns(
+        this.transport,
+        discoveryWindow,
+        discoveryCandidates,
+        projectLimiter,
+        request.signal,
+      );
+    }
+    throwIfAborted(request.signal);
+    const discoveryUsable =
+      discoveryWindow !== undefined && discoveryParent !== undefined && discoveryParent.recorded_total > 0;
+    const narrowedProjects = discoveryUsable
+      ? (() => {
+          const active = new Set(discoveryProject.activeProjectIds);
+          return discoveryCandidates.filter((project) => active.has(project.id));
+        })()
+      : allProjects;
+
+    const projectWindowPromises = request.windows.map(async (window) => {
+      const parent = totalsByWindow[window.kind];
+      if (allProjects.length === 0 || parent === undefined || parent.recorded_total === 0) {
+        return { kind: window.kind, breakdowns: [] as ReadonlyArray<UsageBreakdown> };
+      }
+      if (discoveryUsable && discoveryWindow !== undefined && window.kind === discoveryWindow.kind) {
+        return { kind: window.kind, breakdowns: discoveryProject.breakdowns };
+      }
+      const candidates = projectsActiveSince(narrowedProjects, window.from.getTime());
+      if (candidates.length === 0) {
+        return { kind: window.kind, breakdowns: [] as ReadonlyArray<UsageBreakdown> };
+      }
+      const { breakdowns } = await collectProjectBreakdowns(
+        this.transport,
+        window,
+        candidates,
+        projectLimiter,
+        request.signal,
+      );
+      return { kind: window.kind, breakdowns };
+    });
+
+    const rangeProjectPromises = projectRanges.map(async ({ minutes, parent }) => {
+      throwIfAborted(request.signal);
+      if (allProjects.length === 0 || parent === undefined || parent.recorded_total === 0) {
+        return undefined;
+      }
+      const from = new Date(now - minutes * 60 * 1000);
+      const to = new Date(now);
+      const candidates = projectsActiveSince(narrowedProjects, from.getTime());
+      if (candidates.length === 0) return undefined;
+      const { breakdowns } = await collectProjectBreakdowns(
+        this.transport,
+        { kind: "hour", semantics: "rolling-hour", timezone: rangeTimezone, from, to, label: `last ${minutes} minutes` },
+        candidates,
+        projectLimiter,
+        request.signal,
+      );
+      return breakdowns.length > 0 ? { from, to, projects: breakdowns } : undefined;
+    });
 
     const [trendWindowResults, projectWindowResults, rangeProjectResults, rangeTrend] = await Promise.all([
       Promise.all(trendWindowPromises),
