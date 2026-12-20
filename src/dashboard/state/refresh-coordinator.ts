@@ -310,6 +310,7 @@ export class RefreshCoordinator<
 
     active.promise = Promise.resolve()
       .then(() => {
+        const statsTrendCache = this.state.lastGoodSnapshot?.statsTrendCache;
         const request: RefreshRequest = {
           generation,
           reason,
@@ -321,6 +322,7 @@ export class RefreshCoordinator<
           includeSubagents: true,
           includeProvisional: false,
           signal: controller.signal,
+          ...(statsTrendCache === undefined ? {} : { statsTrendCache }),
         };
         return this.source.collect(request);
       })

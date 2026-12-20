@@ -800,6 +800,7 @@ export class UnifiedUsageSource implements UsageSource {
     const opencodeSuccess = successful.find((s) => s.provider === "opencode");
     const serverFingerprint = opencodeSuccess?.result.serverFingerprint;
     const serverVersion = opencodeSuccess?.result.serverVersion;
+    const statsTrendCache = opencodeSuccess?.result.statsTrendCache;
     const trendsByWindow = mergeTrends(successful, request);
 
     // Merge range-keyed project splits by exact from/to instants. Only stats
@@ -845,6 +846,7 @@ export class UnifiedUsageSource implements UsageSource {
       coverage,
       ...(serverFingerprint === undefined ? {} : { serverFingerprint }),
       ...(serverVersion === undefined ? {} : { serverVersion }),
+      ...(statsTrendCache === undefined ? {} : { statsTrendCache }),
     };
   }
 }
@@ -892,6 +894,7 @@ export class CachedUsageSource implements UsageSource {
       coverage: result.coverage,
       ...(result.serverFingerprint === undefined ? {} : { serverFingerprint: result.serverFingerprint }),
       ...(result.serverVersion === undefined ? {} : { serverVersion: result.serverVersion }),
+      ...(result.statsTrendCache === undefined ? {} : { statsTrendCache: result.statsTrendCache }),
     };
 
     try {
@@ -949,6 +952,7 @@ export async function readCachedSnapshot(
       coverage: snapshot.coverage,
       ...(snapshot.serverFingerprint === undefined ? {} : { serverFingerprint: snapshot.serverFingerprint }),
       ...(snapshot.serverVersion === undefined ? {} : { serverVersion: snapshot.serverVersion }),
+      ...(snapshot.statsTrendCache === undefined ? {} : { statsTrendCache: snapshot.statsTrendCache }),
     },
   };
 }

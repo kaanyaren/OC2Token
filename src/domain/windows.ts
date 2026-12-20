@@ -404,17 +404,36 @@ function trendBucketLabel(instant: Date, timezone: string, kind: UsageWindowKind
 }
 
 /**
+ * Append buckets whose internal boundaries sit on epoch multiples of
+ * `bucketDurationMs` (anchor 0). The range starts with an optional partial
+ * bucket, continues with full aligned slots, and ends with an optional partial
+ * clipped to `window.to`, so the partition stays contiguous and exact.
+ */
+function appendAlignedBuckets(
+  fromMs: number,
+  toMs: number,
+  bucketDurationMs: number,
+  append: (from: Date, to: Date) => void,
+): void {
+  const firstBoundary = Math.ceil(fromMs / bucketDurationMs) * bucketDurationMs;
+  if (firstBoundary > fromMs) {
+    append(new Date(fromMs), new Date(Math.min(toMs, firstBoundary)));
+  }
+  for (let cursor = firstBoundary; cursor < toMs; cursor += bucketDurationMs) {
+    append(new Date(cursor), new Date(Math.min(toMs, cursor + bucketDurationMs)));
+  }
+}
+
+/**
  * Build the stable trend intervals for a requested window. Calendar-day
  * buckets advance in elapsed time from the local-day bounds, which preserves
  * both missing and repeated hours on DST transition days. Week buckets split
  * each local-midnight day into eight 3-hour elapsed buckets, so a DST day
  * only changes its final bucket's duration without changing the per-day
- * rhythm. Rolling-month buckets use elapsed days.
- *
- * An explicit bucket duration overrides the per-kind default. The 2h
- * high-resolution range uses 37.5-second buckets on a synthetic day-kind
- * window; the override keeps that grid aligned to the range start instead of
- * the parent window's midnight grid.
+ * rhythm. Rolling hour and month buckets align internal boundaries to epoch
+ * multiples of their bucket duration; a day window with an explicit bucket
+ * duration override uses the same aligned grid (normally used by the 2h
+ * high-resolution range on a synthetic day-kind window).
  */
 export function createUsageTrendBuckets(
   window: UsageWindow,
@@ -440,19 +459,21 @@ export function createUsageTrendBuckets(
     // Fifteen-second buckets: 240 per hour. Fine enough for the derived 15m
     // range (60 bars) while the hour graph resamples to the same picture.
     const bucketDuration = bucketDurationMs ?? FIFTEEN_SECONDS_MS;
-    for (let cursor = window.from.getTime(); cursor < window.to.getTime(); cursor += bucketDuration) {
-      append(new Date(cursor), new Date(Math.min(window.to.getTime(), cursor + bucketDuration)));
-    }
+    appendAlignedBuckets(window.from.getTime(), window.to.getTime(), bucketDuration, append);
     return buckets;
   }
 
   if (window.kind === "day" || window.kind === "month") {
     // Day uses 2.5-minute buckets: 576 per 24 hours, so the derived 5h range
-    // shows 120 bars. Month keeps three-hour buckets: 240 per 30 days, fine
-    // enough to see structure inside multi-day usage while the month graph
-    // resamples to the same picture. Costs ~288 extra per-bucket stats calls
-    // per refresh versus the previous 5-minute day grid.
+    // shows 120 bars. Month keeps three-hour buckets, fine enough to see
+    // structure inside multi-day usage while the month graph resamples to the
+    // same picture. Costs ~288 extra per-bucket stats calls per refresh versus
+    // the previous 5-minute day grid.
     const bucketDuration = bucketDurationMs ?? (window.kind === "day" ? TWO_AND_A_HALF_MINUTES_MS : THREE_HOURS_MS);
+    if (window.kind === "month" || bucketDurationMs !== undefined) {
+      appendAlignedBuckets(window.from.getTime(), window.to.getTime(), bucketDuration, append);
+      return buckets;
+    }
     for (let cursor = window.from.getTime(); cursor < window.to.getTime(); cursor += bucketDuration) {
       append(new Date(cursor), new Date(Math.min(window.to.getTime(), cursor + bucketDuration)));
     }

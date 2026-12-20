@@ -92,7 +92,7 @@ test("ISO week rolls on local Monday and preserves DST-safe bounds", () => {
 test("trend buckets partition each requested window", () => {
   const windows = createUsageWindows(instant("2026-09-02T10:15:30.000Z"), "Europe/Istanbul");
 
-  for (const [kind, expectedCount] of [["hour", 240], ["day", 576], ["week", 112], ["month", 240]] as const) {
+  for (const [kind, expectedCount] of [["hour", 240], ["day", 576], ["week", 112], ["month", 241]] as const) {
     const window = windows[kind];
     const buckets = createUsageTrendBuckets(window);
     assert.equal(buckets.length, expectedCount);

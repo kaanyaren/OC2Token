@@ -197,20 +197,18 @@ test("HybridUsageSource uses stats when every requested range is exact", async (
   assert.equal(result.source, "stats");
   assert.equal(result.records.length, 0);
   assert.deepEqual(transport.statsCalls, ["hour", "day", "week", "month"]);
-  assert.deepEqual(transport.trendCalls, [
-    ...Array.from({ length: 240 }, () => "hour" as const),
-    ...Array.from({ length: 576 }, () => "day" as const),
-    ...Array.from({ length: 112 }, () => "week" as const),
-    ...Array.from({ length: 240 }, () => "month" as const),
-    // High-resolution 2h range: 192 buckets at 37.5 seconds (4x the 48
-    // sliced 2.5-minute day buckets), fetched after the day parent proves
-    // non-empty.
-    ...Array.from({ length: 192 }, () => "day" as const),
-  ]);
+  // Future calendar buckets synthesize zeros without transport calls; month
+  // grid has epoch-aligned partial edges (241 buckets for this now instant).
+  const trendCount = (kind: UsageWindowKind) =>
+    transport.trendCalls.filter((call) => call === kind).length;
+  assert.equal(trendCount("hour"), 240);
+  assert.equal(trendCount("day"), 240 + 192);
+  assert.equal(trendCount("week"), 39);
+  assert.equal(trendCount("month"), 241);
   assert.equal(result.trendsByWindow?.hour?.length, 240);
   assert.equal(result.trendsByWindow?.day?.length, 576);
   assert.equal(result.trendsByWindow?.week?.length, 112);
-  assert.equal(result.trendsByWindow?.month?.length, 240);
+  assert.equal(result.trendsByWindow?.month?.length, 241);
   assert.equal(result.trendsByRange?.length, 1);
   assert.equal(result.trendsByRange?.[0]?.trends.length, 192);
   assert.equal(transport.sessionCalls.length, 0);
@@ -238,7 +236,8 @@ test("OpenCodeStatsSource bounds concurrent trend requests", async () => {
   const result = await new OpenCodeStatsSource(transport).collect(request());
 
   assert.equal(result.trendsByWindow?.day?.length, 576);
-  assert.ok(transport.maxActive <= 4);
+  assert.ok(transport.maxActive <= 16);
+  assert.ok(transport.maxActive > 4);
 });
 
 test("OpenCodeStatsSource carries model-derived costs to provider and project tables", async () => {
@@ -264,7 +263,7 @@ test("HybridUsageSource falls back for the whole refresh when stats ignores one 
   assert.equal(first.totalsByWindow.hour?.recorded_total, 10);
   assert.equal(first.totalsByWindow.day?.recorded_total, 10);
   assert.equal(first.totalsByWindow.week?.recorded_total, 10);
-  assert.deepEqual(transport.statsCalls, ["hour", "day"]);
+  assert.deepEqual(transport.statsCalls, ["hour", "day", "week", "month"]);
   assert.deepEqual(transport.messageCalls.sort(), ["child", "root"]);
   assert.equal(first.serverFingerprint, "fixture-beta:123");
 

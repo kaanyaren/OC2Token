@@ -97,6 +97,18 @@ export type UsageTrendsByWindow = Readonly<
 >;
 
 /**
+ * Reusable stats trends cached across refreshes. Carried on the collection
+ * request/result snapshot so unchanged windows can skip upstream stats calls.
+ */
+export interface StatsTrendCache {
+  readonly fingerprint?: string;
+  readonly project?: string;
+  readonly capturedAt: Date;
+  readonly trendsByWindow?: UsageTrendsByWindow;
+  readonly trendsByRange?: ReadonlyArray<RangeTrends>;
+}
+
+/**
  * One immutable collection intent. `capturedAt` and `windows` are created
  * together so hour/day/week workers cannot each choose a different `now`.
  *
@@ -117,6 +129,7 @@ export interface CollectionRequest {
   /** Refresh generation used to discard late results. */
   readonly generation?: number;
   readonly signal?: AbortSignal;
+  readonly statsTrendCache?: StatsTrendCache;
 }
 
 /**
@@ -144,6 +157,7 @@ export interface CollectionResult {
   readonly coverage: Coverage;
   readonly serverFingerprint?: string;
   readonly serverVersion?: string;
+  readonly statsTrendCache?: StatsTrendCache;
 }
 
 export const SNAPSHOT_SCHEMA_VERSION = 1 as const;
@@ -176,6 +190,7 @@ export interface StoredSnapshot {
   readonly coverage: Coverage;
   readonly serverFingerprint?: string;
   readonly serverVersion?: string;
+  readonly statsTrendCache?: StatsTrendCache;
 }
 
 export interface TransportRequestOptions {
