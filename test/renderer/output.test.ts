@@ -1466,6 +1466,56 @@ test("settings focus index order follows the rendered row order", () => {
   ]);
 });
 
+test("settings view fits terminal height and keeps focused row visible", () => {
+  const settings = {
+    visible: true,
+    enabledProviders: ["opencode"],
+    refreshIntervalSeconds: 300,
+    focusedIndex: SETTINGS_ROWS.liveTpsRate,
+    visibleCards: ["15m", "hour", "day", "week"] as const,
+  };
+  const tall = renderDashboard(fixture(), {
+    isTTY: false,
+    color: false,
+    width: 100,
+    height: 40,
+    selectedWindow: "day",
+    settings,
+  });
+  const tallLines = tall.split("\n");
+  assert.equal(tallLines.length, 40);
+  assert.ok(tall.includes("◆ Settings"));
+  assert.ok(tall.includes("TPS rate: 2/s"));
+  assert.match(tall, /▶.*TPS rate: 2\/s/);
+  assert.doesNotMatch(tall, /Trend ·/);
+  assert.doesNotMatch(tall, /Kaan Yaren/);
+
+  const short = renderDashboard(fixture(), {
+    isTTY: false,
+    color: false,
+    width: 100,
+    height: 18,
+    selectedWindow: "day",
+    settings,
+  });
+  const shortLines = short.split("\n");
+  assert.equal(shortLines.length, 18);
+  assert.ok(short.includes("TPS rate: 2/s"));
+  assert.match(short, /▶.*TPS rate: 2\/s/);
+  assert.ok(shortLines.every((line) => line.length <= 100), "settings view line exceeds terminal width");
+
+  const noHeight = renderDashboard(fixture(), {
+    isTTY: false,
+    color: false,
+    width: 100,
+    selectedWindow: "day",
+    settings,
+  });
+  assert.ok(noHeight.includes("◆ Settings"));
+  assert.ok(noHeight.includes("╰"));
+  assert.doesNotMatch(noHeight, /Trend ·/);
+});
+
 test("top cards show exact token counts with a T suffix when it fits", () => {
   const windows = Object.values(createUsageWindows(NOW, "UTC"));
   const totals = toUsageTotals({ input: 1000000000, output: 100000000, reasoning: 32234235, cacheRead: 0, cacheWrite: 0 });

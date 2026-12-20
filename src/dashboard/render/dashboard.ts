@@ -1455,6 +1455,32 @@ export function renderDashboard(
   const terminalWidth = Math.max(20, options.width ?? 100);
   const width = Math.max(1, terminalWidth - APP_PADDING * 2);
   const color = colorEnabled(options);
+  if (options.settings?.visible === true) {
+    const panel = renderSettingsPanel(options.settings, width, color);
+    const rows = options.height !== undefined && Number.isFinite(options.height)
+      ? Math.max(1, Math.floor(options.height))
+      : panel.length;
+    const lines: string[] = [];
+    if (rows >= panel.length) {
+      const topPad = Math.floor((rows - panel.length) / 2);
+      const bottomPad = rows - panel.length - topPad;
+      for (let i = 0; i < topPad; i += 1) lines.push("");
+      lines.push(...panel);
+      for (let i = 0; i < bottomPad; i += 1) lines.push("");
+    } else {
+      const focusedRow = panel.findIndex((line) => line.includes("▶ "));
+      const focusIndex = focusedRow === -1 ? 0 : focusedRow;
+      const start = Math.max(0, Math.min(panel.length - rows, focusIndex - Math.floor(rows / 2)));
+      lines.push(...panel.slice(start, start + rows));
+    }
+    const outerPadding = " ".repeat(APP_PADDING);
+    const content = lines
+      .map((line) => `${outerPadding}${pad(truncateVisible(line, width), width)}${outerPadding}`)
+      .join("\n");
+    return options.previousLineCount === undefined
+      ? content
+      : renderInPlace(content, options.previousLineCount, options as AnsiOptions);
+  }
   const selected = options.selectedWindow ?? "day";
   const requestedNow = options.now === undefined ? snapshot.windows.hour.window.to : new Date(options.now);
   const now = Number.isNaN(requestedNow.getTime()) ? snapshot.windows.hour.window.to : requestedNow;
@@ -1518,11 +1544,6 @@ export function renderDashboard(
     ...renderStatusBox(snapshot, color, width),
     ...renderFooter(options.help === true, color, width, visibleCards),
   ];
-
-  if (options.settings?.visible === true) {
-    footerBlock.push("");
-    footerBlock.push(...renderSettingsPanel(options.settings, width, color));
-  }
 
   if (options.projects?.visible === true) {
     footerBlock.push("");
