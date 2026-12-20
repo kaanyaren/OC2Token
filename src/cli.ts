@@ -505,6 +505,8 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
   // Synchronized output supports 30fps local rendering; multiplexers/SSH and
   // terminals without atomic frames use a gentler 12fps fallback.
   const frameIntervalMs = syncOutput ? 33 : 83;
+  const liveRateIntervalMs = (rate: LiveTpsRate): number =>
+    rate === "2ps" ? 500 : rate === "3ps" ? Math.round(1000 / 3) : rate === "4ps" ? 250 : frameIntervalMs;
   let lastFrameAt = 0;
   let animationTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -564,7 +566,7 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
   /** Schedule the next coalesced animation frame; no-op when one is pending. */
   function requestLiveFrame(): void {
     if (!running || animationTimer !== undefined || !settingsState.showLiveTps) return;
-    const interval = settingsState.liveTpsRate === "2ps" ? 500 : frameIntervalMs;
+    const interval = liveRateIntervalMs(settingsState.liveTpsRate);
     const elapsed = Date.now() - lastFrameAt;
     const delay = elapsed >= interval ? 0 : Math.max(0, interval - elapsed);
     animationTimer = setTimeout(() => {
@@ -697,7 +699,7 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
 
   const draw = () => {
     const state = coordinator.getState();
-    const liveView = settingsState.liveTpsRate === "2ps" ? liveMeter.snapshot() : liveAnimation.sample();
+    const liveView = settingsState.liveTpsRate === "smooth" ? liveAnimation.sample() : liveMeter.snapshot();
     const input = dashboardInput(state, fallback, clock.wallNow(), clock.monotonicNow());
     const frame = renderDashboard(input, {
       isTTY: true,
@@ -737,7 +739,7 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
       redraw.render(frame, { isTTY: true, ansi: true, color: options.color, synchronized: syncOutput }),
     );
     lastFrameAt = Date.now();
-    if (settingsState.liveTpsRate === "2ps" || liveAnimation.isActive()) requestLiveFrame();
+    if (settingsState.liveTpsRate !== "smooth" || liveAnimation.isActive()) requestLiveFrame();
   };
 
   const stop = async () => {

@@ -229,18 +229,18 @@ export function nextLiveTpsSize(value: LiveTpsSize): LiveTpsSize {
 }
 
 /** Live TPS visual update rates. */
-export const LIVE_TPS_RATES = ["2ps", "smooth"] as const;
+export const LIVE_TPS_RATES = ["2ps", "3ps", "4ps", "smooth"] as const;
 export type LiveTpsRate = (typeof LIVE_TPS_RATES)[number];
 
 export function isLiveTpsRate(value: unknown): value is LiveTpsRate {
-  return value === "2ps" || value === "smooth";
+  return value === "2ps" || value === "3ps" || value === "4ps" || value === "smooth";
 }
 
 export function normalizeLiveTpsRate(value: unknown): LiveTpsRate {
   return isLiveTpsRate(value) ? value : "2ps";
 }
 
-/** Cycle 2ps -> smooth -> 2ps. */
+/** Cycle 2ps -> 3ps -> 4ps -> smooth -> 2ps. */
 export function nextLiveTpsRate(value: LiveTpsRate): LiveTpsRate {
   const index = LIVE_TPS_RATES.indexOf(value);
   return LIVE_TPS_RATES[(index + 1) % LIVE_TPS_RATES.length]!;

@@ -1026,7 +1026,7 @@ function renderSettingsPanel(
   const ratePrefix = rateFocused ? themeOrange("▶ ", color, true) : "  ";
   const rateSuffix = rateFocused ? "  ← cycle" : "";
   const rateAvail = Math.max(4, inner - 4 - (rateFocused ? 10 : 0));
-  const rateLabel = rateValue === "smooth" ? "TPS rate: smooth" : "TPS rate: 2/s";
+  const rateLabel = rateValue === "smooth" ? "TPS rate: smooth" : `TPS rate: ${rateValue[0]}/s`;
   const rateContent = `${ratePrefix}${themeWhite(truncate(rateLabel, rateAvail), color, true)}`;
   lines.push(
     padPrefix + `│${pad(rateFocused ? `${rateContent}${themeOrange(rateSuffix, color)}` : rateContent, inner)}│`,

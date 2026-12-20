@@ -345,14 +345,20 @@ test("live TPS size setting reserves 1, 3, or 5 rows", () => {
   assert.equal(normalizeSettings({ liveTpsSize: 5 }).liveTpsSize, 5);
 
   assert.equal(normalizeSettings({}).liveTpsRate, "2ps");
+  assert.equal(normalizeSettings({ liveTpsRate: "3ps" }).liveTpsRate, "3ps");
+  assert.equal(normalizeSettings({ liveTpsRate: "4ps" }).liveTpsRate, "4ps");
   assert.equal(normalizeSettings({ liveTpsRate: "smooth" }).liveTpsRate, "smooth");
   assert.equal(normalizeSettings({ liveTpsRate: "fast" }).liveTpsRate, "2ps");
   assert.equal(normalizeSettings({ liveTpsRate: 4 }).liveTpsRate, "2ps");
   assert.equal(normalizeSettings({ liveTpsRate: null }).liveTpsRate, "2ps");
   assert.equal(normalizeLiveTpsRate("2ps"), "2ps");
+  assert.equal(normalizeLiveTpsRate("3ps"), "3ps");
+  assert.equal(normalizeLiveTpsRate("4ps"), "4ps");
   assert.equal(normalizeLiveTpsRate("smooth"), "smooth");
   assert.equal(normalizeLiveTpsRate("fast"), "2ps");
-  assert.equal(nextLiveTpsRate("2ps"), "smooth");
+  assert.equal(nextLiveTpsRate("2ps"), "3ps");
+  assert.equal(nextLiveTpsRate("3ps"), "4ps");
+  assert.equal(nextLiveTpsRate("4ps"), "smooth");
   assert.equal(nextLiveTpsRate("smooth"), "2ps");
 
   const states = [
@@ -1415,6 +1421,27 @@ test("settings panel lists the four card slots", () => {
     },
   });
   assert.match(smooth, /TPS rate: smooth/);
+
+  for (const [liveTpsRate, label] of [
+    ["3ps", /TPS rate: 3\/s/],
+    ["4ps", /TPS rate: 4\/s/],
+  ] as const) {
+    const rendered = renderDashboard(fixture(), {
+      isTTY: false,
+      color: false,
+      width: 100,
+      selectedWindow: "day",
+      settings: {
+        visible: true,
+        enabledProviders: ["opencode"],
+        refreshIntervalSeconds: 300,
+        focusedIndex: SETTINGS_ROWS.cards,
+        visibleCards: ["15m", "hour", "day", "week"],
+        liveTpsRate,
+      },
+    });
+    assert.match(rendered, label);
+  }
 });
 
 test("settings focus index order follows the rendered row order", () => {
