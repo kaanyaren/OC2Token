@@ -291,7 +291,7 @@ test("live TPS banner sits under the cards and falls back when narrow", () => {
     now: NOW,
     liveTps: live,
   });
-  assert.match(narrow, /EST\. LIVE TPS 42\.3 · 2 ACTIVE/);
+  assert.match(narrow, /EST\. LIVE TPS {2}42\.3 · 2 ACTIVE/);
   assert.ok(narrow.split("\n").every((line) => [...line].length <= 40));
 
   const overThousand = renderDashboard(fixture(), {
@@ -360,6 +360,77 @@ test("live TPS color adapts to the 10-minute average", () => {
   assert.match(meter(20), /\u001b\[32m/); // >= 125% of average
   assert.match(meter(10), /\u001b\[38;5;208m/); // 75-125%
   assert.match(meter(5), /\u001b\[31m/); // < 75%
+});
+
+test("live TPS block and compact widths stay stable across 9.9 and 10.0", () => {
+  const blockA = renderLiveTps({ available: true, tps: 9.9, activeSessions: 1, averageTps: 10 }, false, 100, 3);
+  const blockB = renderLiveTps({ available: true, tps: 10.0, activeSessions: 1, averageTps: 10 }, false, 100, 3);
+  assert.equal(blockA.length, 3);
+  assert.equal(blockB.length, 3);
+  for (const row of [0, 1, 2]) {
+    const lineA = blockA[row]!;
+    const lineB = blockB[row]!;
+    // Right-aligned digits move inside the fixed slot; the row footprint and
+    // label position must stay identical so nothing shifts sideways.
+    assert.equal(lineA.length, lineB.length, `row ${row} width drift`);
+    if (row === 1) {
+      assert.equal(lineA.indexOf("EST."), lineB.indexOf("EST."), "label center drift");
+    }
+  }
+
+  const compactA = renderLiveTps({ available: true, tps: 9.9, activeSessions: 1 }, false, 100, 1)[0]!;
+  const compactB = renderLiveTps({ available: true, tps: 10.0, activeSessions: 1 }, false, 100, 1)[0]!;
+  assert.match(compactA, /EST\. LIVE TPS {3}9\.9 · 1 ACTIVE/);
+  assert.match(compactB, /EST\. LIVE TPS {2}10\.0 · 1 ACTIVE/);
+  assert.equal(compactA.length, compactB.length);
+});
+
+test("live TPS treats sub-threshold rates as idle instead of flickering", () => {
+  const decaying = renderLiveTps(
+    { available: true, tps: 0.04, activeSessions: 1, averageTps: 10 },
+    true,
+    100,
+    3,
+  ).join("\n");
+  assert.match(decaying, /EST\. LIVE TPS · idle/);
+  assert.doesNotMatch(decaying, /ACTIVE/);
+
+  const compact = renderLiveTps({ available: true, tps: 0.04, activeSessions: 1 }, false, 100, 1)[0]!;
+  assert.match(compact, /EST\. LIVE TPS {3}0\.0 · idle/);
+  const threshold = renderLiveTps({ available: true, tps: 0.05, activeSessions: 1 }, false, 100, 1)[0]!;
+  assert.match(threshold, /EST\. LIVE TPS {3}0\.1 · 1 ACTIVE/);
+});
+
+test("live TPS uses continuous rateLevel colors when provided", () => {
+  const rateCode = (rateLevel: number | undefined, averageTps = 10): string => {
+    const lines = renderLiveTps(
+      {
+        available: true,
+        tps: 20,
+        activeSessions: 1,
+        averageTps,
+        ...(rateLevel === undefined ? {} : { rateLevel }),
+      },
+      true,
+      100,
+      3,
+    );
+    const start = lines[0]!.indexOf("\u001b[");
+    const end = lines[0]!.indexOf("m", start);
+    assert.ok(start >= 0 && end > start, "meter row should carry a color escape");
+    return lines[0]!.slice(start, end + 1);
+  };
+  assert.equal(rateCode(0), ANSI.red);
+  assert.equal(rateCode(1), ANSI.orange);
+  assert.equal(rateCode(2), ANSI.green);
+  assert.equal(rateCode(0.5), "\u001b[38;5;166m");
+  assert.equal(rateCode(1.5), "\u001b[38;5;106m");
+  const low = rateCode(0.25);
+  const high = rateCode(1.75);
+  assert.ok(low.startsWith("\u001b[38;5;") && low.endsWith("m"));
+  assert.ok(high.startsWith("\u001b[38;5;") && high.endsWith("m"));
+  // Without rateLevel the legacy discrete threshold colors stay intact.
+  assert.equal(rateCode(undefined, 10), ANSI.green);
 });
 
 test("month card stays within responsive dashboard widths", () => {

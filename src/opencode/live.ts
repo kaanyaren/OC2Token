@@ -22,13 +22,21 @@ export interface LiveTpsMeter {
   start(): void;
   stop(): void;
   snapshot(now?: number): LiveTpsSnapshot;
+  subscribe?(listener: () => void): () => void;
 }
 
 export interface LiveTpsMeterOptions {
   readonly discover?: (signal?: AbortSignal) => Promise<Endpoint | undefined>;
 }
 
-const WINDOW_MS = 1_000;
+/** Raw token-rate window for smooth prompt rises without a full-second lag. */
+const RATE_WINDOW_MS = 250;
+/** Time constant for fading the last observed rate after token flow stops. */
+const DECAY_TAU_MS = 300;
+/** Rates below this floor are shown as zero instead of noisy residue. */
+const MIN_DISPLAY_TPS = 0.05;
+/** Sessions stay active this long after their last token, independent of rate decay. */
+const ACTIVE_WINDOW_MS = 2_500;
 const AVERAGE_WINDOW_MS = 10 * 60 * 1_000;
 const PRUNE_MS = 30_000;
 const CHARS_PER_TOKEN = 4;
@@ -49,6 +57,8 @@ interface SessionState {
   stepTokens: number;
   toolChars: Map<string, number>;
   lastSeen: number;
+  lastTokenAt?: number;
+  lastRawRate: number;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -73,6 +83,8 @@ export class TpsAggregator {
   /** One-second token buckets for the adaptive 10-minute average. */
   private readonly history = new Map<number, number>();
 
+  constructor(private readonly onChange?: () => void) {}
+
   reset(): void {
     this.sessions.clear();
     this.history.clear();
@@ -86,7 +98,7 @@ export class TpsAggregator {
     const type = event.type;
 
     if (type === "session.idle") {
-      this.sessions.delete(sessionID);
+      if (this.sessions.delete(sessionID)) this.onChange?.();
       return;
     }
 
@@ -141,20 +153,29 @@ export class TpsAggregator {
 
   snapshot(now: number): LiveTpsReading {
     this.pruneHistory(now);
-    const cutoff = now - WINDOW_MS;
-    let tokens = 0;
+    const cutoff = now - RATE_WINDOW_MS;
+    let tps = 0;
     let activeSessions = 0;
     for (const [sessionID, session] of this.sessions) {
-      while (session.samples.length > 0 && session.samples[0]!.at <= cutoff) {
-        session.samples.shift();
+      this.pruneSamples(session, cutoff);
+      let windowTokens = 0;
+      for (const sample of session.samples) windowTokens += sample.tokens;
+      let rate = 0;
+      if (windowTokens > 0) {
+        rate = windowTokens / (RATE_WINDOW_MS / 1_000);
+        session.lastRawRate = rate;
+      } else if (session.lastRawRate > 0 && session.lastTokenAt !== undefined) {
+        const elapsed = Math.max(0, now - session.lastTokenAt - RATE_WINDOW_MS);
+        rate = session.lastRawRate * Math.exp(-elapsed / DECAY_TAU_MS);
+        if (rate < MIN_DISPLAY_TPS) rate = 0;
       }
-      if (session.samples.length > 0) {
+      tps += rate;
+      if (session.lastTokenAt !== undefined && now - session.lastTokenAt <= ACTIVE_WINDOW_MS) {
         activeSessions += 1;
-        for (const sample of session.samples) tokens += sample.tokens;
       }
       if (now - session.lastSeen > PRUNE_MS) this.sessions.delete(sessionID);
     }
-    return { tps: tokens / (WINDOW_MS / 1_000), activeSessions };
+    return { tps, activeSessions };
   }
 
   /** Average TPS over the last 10 minutes, or the observed span when shorter. */
@@ -188,11 +209,18 @@ export class TpsAggregator {
         stepTokens: 0,
         toolChars: new Map(),
         lastSeen: now,
+        lastRawRate: 0,
       };
       this.sessions.set(sessionID, session);
     }
     session.lastSeen = now;
     return session;
+  }
+
+  private pruneSamples(session: SessionState, cutoff: number): void {
+    while (session.samples.length > 0 && session.samples[0]!.at <= cutoff) {
+      session.samples.shift();
+    }
   }
 
   private addChars(sessionID: string, chars: number, now: number): void {
@@ -202,8 +230,14 @@ export class TpsAggregator {
     const tokens = rawTokens * session.factor;
     session.stepTokens += rawTokens;
     session.samples.push({ at: now, tokens });
+    session.lastTokenAt = now;
+    this.pruneSamples(session, now - RATE_WINDOW_MS);
+    let windowTokens = 0;
+    for (const sample of session.samples) windowTokens += sample.tokens;
+    session.lastRawRate = windowTokens / (RATE_WINDOW_MS / 1_000);
     const second = Math.floor(now / 1_000);
     this.history.set(second, (this.history.get(second) ?? 0) + tokens);
+    this.onChange?.();
   }
 }
 
@@ -237,7 +271,18 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * estimate: live text deltas are the only real-time signal the server exposes.
  */
 export function createLiveTpsMeter(options: LiveTpsMeterOptions = {}): LiveTpsMeter {
-  const aggregator = new TpsAggregator();
+  const listeners = new Set<() => void>();
+  const notify = (): void => {
+    // Snapshot so unsubscribing during notification cannot skip other listeners.
+    for (const listener of [...listeners]) {
+      try {
+        listener();
+      } catch {
+        // A broken subscriber must not interrupt the event stream.
+      }
+    }
+  };
+  const aggregator = new TpsAggregator(notify);
   const discover =
     options.discover ?? ((signal?: AbortSignal) => discoverNativeEndpoint(signal === undefined ? {} : { signal }));
   let running = false;
@@ -258,16 +303,23 @@ export function createLiveTpsMeter(options: LiveTpsMeterOptions = {}): LiveTpsMe
           headers: serviceHeaders(endpoint) ?? {},
         });
         aggregator.reset();
+        notify();
         for await (const event of client.event.subscribe({ signal: subscription.signal })) {
           if (!running) break;
-          available = true;
+          if (!available) {
+            available = true;
+            notify();
+          }
           delay = RECONNECT_BASE_MS;
           aggregator.ingest(event as LiveTpsEvent, Date.now());
         }
       } catch {
         // A dropped service is expected during restarts; reconnect below.
       }
-      available = false;
+      if (available) {
+        available = false;
+        notify();
+      }
       subscription = undefined;
       if (!running) break;
       await sleep(delay, signal);
@@ -281,6 +333,7 @@ export function createLiveTpsMeter(options: LiveTpsMeterOptions = {}): LiveTpsMe
       running = true;
       lifecycle = new AbortController();
       void run();
+      notify();
     },
     stop(): void {
       if (!running) return;
@@ -289,12 +342,19 @@ export function createLiveTpsMeter(options: LiveTpsMeterOptions = {}): LiveTpsMe
       subscription?.abort();
       aggregator.reset();
       available = false;
+      notify();
     },
     snapshot(now = Date.now()): LiveTpsSnapshot {
       return {
         available,
         ...aggregator.snapshot(now),
         averageTps: aggregator.averageTps(now),
+      };
+    },
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
       };
     },
   };
@@ -325,6 +385,17 @@ export function createCompositeLiveTpsMeter(meters: ReadonlyArray<LiveTpsMeter>)
       }
 
       return { available, tps, activeSessions, averageTps };
+    },
+    subscribe(listener: () => void): () => void {
+      const unsubscribes: Array<() => void> = [];
+      for (const meter of meters) {
+        if (typeof meter.subscribe === "function") {
+          unsubscribes.push(meter.subscribe(listener));
+        }
+      }
+      return () => {
+        for (const unsubscribe of unsubscribes) unsubscribe();
+      };
     },
   };
 }

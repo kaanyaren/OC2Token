@@ -104,7 +104,9 @@ function estimatedBreakdownCost(
   let priced = 0;
   for (const breakdown of breakdowns) {
     const cost = breakdown.cost ?? (() => {
-      const pricing = pricingForModel(breakdown.name);
+      const pricing = pricingForModel(
+        breakdown.provider === undefined ? breakdown.name : `${breakdown.provider}/${breakdown.name}`,
+      );
       return pricing === undefined ? undefined : costForTokens(breakdown.totals, pricing);
     })();
     if (cost === undefined) continue;

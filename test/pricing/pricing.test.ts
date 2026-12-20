@@ -69,6 +69,26 @@ test("short o-series tokens no longer over-match", () => {
   assert.ok(pricingForModel("o1-mini") !== undefined);
 });
 
+test("OpenDesign Go models resolve exact provider list rates instead of fuzzy Zen rates", () => {
+  const flash = resolvePricing("opendesign/deepseek-v4.1-flash-1214");
+  assert.equal(flash.estimated, false);
+  assert.ok(flash.pricing !== undefined);
+  assert.equal(flash.pricing.input, 0.3);
+  assert.equal(flash.pricing.output, 1.2);
+  assert.equal(flash.pricing.cacheRead, 0.006);
+
+  // Eco has the same token list rates; its savings come from plan credits.
+  const eco = resolvePricing("opendesign/deepseek-v4.1-flash-eco-1214");
+  assert.equal(eco.estimated, false);
+  assert.deepEqual(eco.pricing, flash.pricing);
+
+  const kimi = resolvePricing("opendesign/kimi-k2.7-code");
+  assert.equal(kimi.estimated, false);
+  assert.equal(kimi.pricing?.input, 0.95);
+  assert.equal(kimi.pricing?.output, 4);
+  assert.equal(kimi.pricing?.cacheRead, 0.19);
+});
+
 test("strict mode returns a partial cost instead of poisoning the window", () => {
   const known = totals({ input: 1_000_000 });
   const breakdowns = [

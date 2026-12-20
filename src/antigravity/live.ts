@@ -25,7 +25,12 @@ export interface AntigravityLiveTpsMeterOptions {
 const MIN_STEP_MS = 1_000;
 const MAX_STEP_MS = 30_000;
 const DEFAULT_STEP_MS = 3_000;
-const HOLD_MS = 5_000;
+// Flat hold after each step before exponential decay starts.
+const HOLD_MS = 1_500;
+// Exponential decay time constant once the flat hold expires.
+const DECAY_TAU_MS = 700;
+// Clamp tiny decay tails to zero so idle sessions become inactive promptly.
+const MIN_DISPLAY_TPS = 0.05;
 const AVERAGE_WINDOW_MS = 10 * 60 * 1_000;
 const PRUNE_MS = 30_000;
 const WATCH_RESCAN_MS = 10_000;
@@ -76,6 +81,13 @@ export function discoverAntigravityBrainDir(root?: string): string | undefined {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function displayRate(session: AgySessionState, now: number): number {
+  if (session.rate <= 0) return 0;
+  if (now < session.expiresAt) return session.rate;
+  const decayed = session.rate * Math.exp(-(now - session.expiresAt) / DECAY_TAU_MS);
+  return decayed < MIN_DISPLAY_TPS ? 0 : decayed;
 }
 
 function parseTimestampMs(value: unknown): number | undefined {
@@ -163,10 +175,11 @@ export class AgyTpsAggregator {
     let activeSessions = 0;
 
     for (const [sessionID, session] of this.sessions) {
-      if (session.expiresAt > now && session.rate > 0) {
-        tps += session.rate;
+      const rate = displayRate(session, now);
+      if (rate > 0) {
+        tps += rate;
         activeSessions += 1;
-      } else if (now - session.lastSeen > PRUNE_MS && session.expiresAt <= now) {
+      } else if (now - session.lastSeen > PRUNE_MS && now >= session.expiresAt) {
         this.sessions.delete(sessionID);
       }
     }
@@ -207,12 +220,29 @@ export function createAntigravityLiveTpsMeter(options: AntigravityLiveTpsMeterOp
   const offsets = new Map<string, number>();
   const partials = new Map<string, string>();
   const decoder = new TextDecoder("utf-8", { fatal: false });
+  const listeners = new Set<() => void>();
 
   let running = false;
   let available = false;
   let brainDir: string | undefined;
   let watcher: FSWatcher | undefined;
   let rescanTimer: ReturnType<typeof setInterval> | undefined;
+
+  function notify(): void {
+    for (const listener of [...listeners]) {
+      try {
+        listener();
+      } catch {
+        // Listener failures must not break watching, polling, or tailing.
+      }
+    }
+  }
+
+  function setAvailable(next: boolean): void {
+    if (available === next) return;
+    available = next;
+    notify();
+  }
 
   function transcriptPath(dir: string, sessionID: string): string {
     return join(dir, sessionID, TRANSCRIPT_SUFFIX);
@@ -273,15 +303,18 @@ export function createAntigravityLiveTpsMeter(options: AntigravityLiveTpsMeterOp
     partials.set(filePath, lines.pop() ?? "");
 
     const now = nowFn();
+    let ingested = false;
     for (const line of lines) {
+      if (line.trim().length > 0) ingested = true;
       aggregator.ingestLine(sessionID, line, now);
     }
+    if (ingested) notify();
   }
 
   function scanBrainDir(seedOnly: boolean): void {
     if (brainDir === undefined) {
       brainDir = discoverAntigravityBrainDir(options.root);
-      available = brainDir !== undefined;
+      setAvailable(brainDir !== undefined);
       if (brainDir === undefined) return;
     }
 
@@ -289,12 +322,12 @@ export function createAntigravityLiveTpsMeter(options: AntigravityLiveTpsMeterOp
     try {
       entries = readdirSync(brainDir, { withFileTypes: true });
     } catch {
-      available = false;
       brainDir = undefined;
+      setAvailable(false);
       return;
     }
 
-    available = true;
+    setAvailable(true);
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
       const sessionID = entry.name;
@@ -360,7 +393,9 @@ export function createAntigravityLiveTpsMeter(options: AntigravityLiveTpsMeterOp
       partials.clear();
       aggregator.reset();
       brainDir = undefined;
-      available = false;
+      const wasAvailable = available;
+      setAvailable(false);
+      if (!wasAvailable) notify();
     },
 
     snapshot(now = nowFn()): LiveTpsSnapshot {
@@ -368,6 +403,13 @@ export function createAntigravityLiveTpsMeter(options: AntigravityLiveTpsMeterOp
         available,
         ...aggregator.snapshot(now),
         averageTps: aggregator.averageTps(now),
+      };
+    },
+
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
       };
     },
   };

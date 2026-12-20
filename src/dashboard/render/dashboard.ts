@@ -445,6 +445,7 @@ const LIVE_TPS_GLYPHS_5: Readonly<Record<string, readonly string[]>> = {
   "8": ["11111", "10001", "11111", "10001", "11111"],
   "9": ["11111", "10001", "11111", "00001", "11111"],
   ".": ["00000", "00000", "00000", "00000", "00100"],
+  " ": ["00000", "00000", "00000", "00000", "00000"],
 };
 
 function stretchGlyph(rows: readonly string[]): readonly string[] {
@@ -521,6 +522,82 @@ function blockMeter(
   );
 }
 
+const XTERM_CUBE_LEVELS = [0, 95, 135, 175, 215, 255] as const;
+
+/** Quantize an RGB triple to the nearest xterm-256 cube or grayscale entry. */
+function nearestXterm256(red: number, green: number, blue: number): number {
+  const clampChannel = (value: number): number => Math.max(0, Math.min(255, value));
+  const r = clampChannel(red);
+  const g = clampChannel(green);
+  const b = clampChannel(blue);
+  const nearestLevel = (value: number): number => {
+    let best = 0;
+    let bestDistance = Infinity;
+    for (let index = 0; index < XTERM_CUBE_LEVELS.length; index += 1) {
+      const distance = Math.abs(value - XTERM_CUBE_LEVELS[index]!);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = index;
+      }
+    }
+    return best;
+  };
+  const rIndex = nearestLevel(r);
+  const gIndex = nearestLevel(g);
+  const bIndex = nearestLevel(b);
+  const cubeDistance =
+    (r - XTERM_CUBE_LEVELS[rIndex]!) ** 2 +
+    (g - XTERM_CUBE_LEVELS[gIndex]!) ** 2 +
+    (b - XTERM_CUBE_LEVELS[bIndex]!) ** 2;
+  let grayIndex = 0;
+  let grayDistance = Infinity;
+  for (let index = 0; index < 24; index += 1) {
+    const gray = 8 + index * 10;
+    const distance = (r - gray) ** 2 + (g - gray) ** 2 + (b - gray) ** 2;
+    if (distance < grayDistance) {
+      grayDistance = distance;
+      grayIndex = index;
+    }
+  }
+  if (grayDistance < cubeDistance) return 232 + grayIndex;
+  return 16 + rIndex * 36 + gIndex * 6 + bIndex;
+}
+
+/**
+ * Continuous 0..2 rate color: red (0) -> orange (1) -> green (2), emitted as
+ * the canonical ANSI codes at the exact anchors and interpolated 256-color
+ * codes in between.
+ */
+function smoothRateColor(level: number): string {
+  if (level <= 0.001) return ANSI.red;
+  if (level >= 1.999) return ANSI.green;
+  if (Math.abs(level - 1) <= 0.001) return ANSI.orange;
+  let red: number;
+  let green: number;
+  if (level < 1) {
+    const amount = Math.max(0, Math.min(1, level));
+    red = 205 + (255 - 205) * amount;
+    green = 0 + (135 - 0) * amount;
+  } else {
+    const amount = Math.max(0, Math.min(1, level - 1));
+    red = 255 + (0 - 255) * amount;
+    green = 135 + (205 - 135) * amount;
+  }
+  return `\u001b[38;5;${nearestXterm256(red, green, 0)}m`;
+}
+
+/** Discrete threshold color used when no continuous rateLevel is supplied. */
+function thresholdRateColor(tps: number, average: number): string {
+  if (average > 0) {
+    if (tps >= average * 1.25) return ANSI.green;
+    if (tps >= average * 0.75) return ANSI.orange;
+    return ANSI.red;
+  }
+  if (tps > 50) return ANSI.green;
+  if (tps >= 10) return ANSI.orange;
+  return ANSI.red;
+}
+
 /**
  * Aggregate live TPS banner shown between the cards and the trend panel.
  * Every state (active, idle, unavailable) renders exactly the requested
@@ -529,26 +606,23 @@ function blockMeter(
  */
 export function renderLiveTps(live: LiveTpsView, color: boolean, width: number, size: LiveTpsSize = 3): string[] {
   const safeWidth = Math.max(1, width);
-  const active = live.available !== false && Number.isFinite(live.tps) && live.tps > 0;
+  const active = live.available !== false && Number.isFinite(live.tps) && live.tps >= 0.05;
   const tps = active ? live.tps : 0;
-  const value = active ? tps.toFixed(1) : "0.0";
+  const numeric = active ? tps.toFixed(1) : "0.0";
+  // Fixed five-character numeric slot keeps block/compact width stable as the
+  // value crosses magnitude boundaries (9.9 -> 10.0) or decays.
+  const value = numeric.padStart(5, " ");
   const state = live.available === false ? "n/a" : "idle";
   const label = active ? `EST. LIVE TPS · ${live.activeSessions} ACTIVE` : `EST. LIVE TPS · ${state}`;
   const average = live.averageTps ?? 0;
   const rateColor = active
-    ? average > 0
-      ? tps >= average * 1.25
-        ? ANSI.green
-        : tps >= average * 0.75
-          ? ANSI.orange
-          : ANSI.red
-      : tps > 50
-        ? ANSI.green
-        : tps >= 10
-          ? ANSI.orange
-          : ANSI.red
+    ? live.rateLevel !== undefined && Number.isFinite(live.rateLevel)
+      ? smoothRateColor(live.rateLevel)
+      : thresholdRateColor(tps, average)
     : ANSI.purpleDim;
-  const compact = active ? `EST. LIVE TPS ${value} · ${live.activeSessions} ACTIVE` : `EST. LIVE TPS 0.0 · ${state}`;
+  const compact = active
+    ? `EST. LIVE TPS ${value} · ${live.activeSessions} ACTIVE`
+    : `EST. LIVE TPS ${value} · ${state}`;
 
   if (size === 1) return [centerText(paint(compact, rateColor, color), safeWidth)];
 

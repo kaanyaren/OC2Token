@@ -159,6 +159,19 @@ class CostedStatsTransport extends HybridFixtureTransport {
   }
 }
 
+class OpenDesignCostedStatsTransport extends CostedStatsTransport {
+  async getSessionStats(window: UsageWindow): Promise<OpenCodeSessionStats> {
+    const result = await super.getSessionStats(window);
+    // Provider is stored separately from the model ID in stats responses;
+    // cost lookup must qualify the model with its provider to hit exact rates.
+    return {
+      ...result,
+      models: [{ name: "deepseek-v4.1-flash-1214", provider: "opendesign", totals: result.totals }],
+      providers: [{ name: "opendesign", totals: result.totals }],
+    };
+  }
+}
+
 class BoundedStatsTransport extends HybridFixtureTransport {
   active = 0;
   maxActive = 0;
@@ -250,6 +263,19 @@ test("OpenCodeStatsSource carries model-derived costs to provider and project ta
   assert.equal(result.modelsByWindow?.day?.[0]?.cost, 1.25);
   assert.equal(result.providersByWindow?.day?.[0]?.cost, 1.25);
   assert.equal(result.projectsByWindow?.day?.[0]?.cost, 1.25);
+});
+
+test("OpenCodeStatsSource prices OpenDesign models by provider-qualified list rates", async () => {
+  const transport = new OpenDesignCostedStatsTransport();
+  const result = await new OpenCodeStatsSource(transport).collect({
+    capturedAt: NOW,
+    windows: Object.values(createUsageWindows(NOW, "UTC")),
+  });
+
+  // 1M input tokens at $0.30/1M, not the $0.22 fuzzy Zen fallback.
+  assert.equal(result.modelsByWindow?.day?.[0]?.cost, 0.3);
+  assert.equal(result.providersByWindow?.day?.[0]?.cost, 0.3);
+  assert.equal(result.projectsByWindow?.day?.[0]?.cost, 0.3);
 });
 
 test("HybridUsageSource falls back for the whole refresh when stats ignores one range", async () => {

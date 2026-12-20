@@ -12,16 +12,17 @@ import {
 
 const NOW = 1_700_000_000_000;
 
-function stepLine(
-  type: string,
-  createdAtMs: number,
-  outputTokens?: number,
-): string {
+function stepLine(type: string, createdAtMs: number, outputTokens?: number): string {
   return JSON.stringify({
     type,
     created_at: new Date(createdAtMs).toISOString(),
     ...(outputTokens === undefined ? {} : { output_tokens: outputTokens }),
   });
+}
+
+function subscribeMeter(meter: ReturnType<typeof createAntigravityLiveTpsMeter>, listener: () => void): () => void {
+  assert.ok(meter.subscribe !== undefined);
+  return meter.subscribe(listener);
 }
 
 test("estimates agy TPS from PLANNER_RESPONSE output_tokens and elapsed step duration", () => {
@@ -31,8 +32,15 @@ test("estimates agy TPS from PLANNER_RESPONSE output_tokens and elapsed step dur
   aggregator.ingestLine("sess-a", stepLine("PLANNER_RESPONSE", NOW, 400), NOW);
 
   assert.deepEqual(aggregator.snapshot(NOW), { tps: 100, activeSessions: 1 });
-  assert.deepEqual(aggregator.snapshot(NOW + 4_999), { tps: 100, activeSessions: 1 });
-  assert.deepEqual(aggregator.snapshot(NOW + 5_000), { tps: 0, activeSessions: 0 });
+  assert.deepEqual(aggregator.snapshot(NOW + 1_499), { tps: 100, activeSessions: 1 });
+  assert.deepEqual(aggregator.snapshot(NOW + 1_500), { tps: 100, activeSessions: 1 });
+
+  const decaying = aggregator.snapshot(NOW + 1_500 + 700);
+  const expected = 100 * Math.exp(-1);
+  assert.ok(Math.abs(decaying.tps - expected) < 1e-9);
+  assert.equal(decaying.activeSessions, 1);
+
+  assert.deepEqual(aggregator.snapshot(NOW + 1_500 + 7_000), { tps: 0, activeSessions: 0 });
 });
 
 test("sums concurrent agy sessions and tracks 10-minute average", () => {
@@ -79,8 +87,14 @@ test("createAntigravityLiveTpsMeter ignores pre-existing history and tails new l
       now: () => fakeNow,
       pollIntervalMs: 25,
     });
+    let notifications = 0;
+    const unsubscribe = subscribeMeter(meter, () => {
+      notifications += 1;
+    });
     meter.start();
     try {
+      // Seed scan only announces availability, not pre-existing history.
+      assert.equal(notifications, 1);
       assert.deepEqual(meter.snapshot(), {
         available: true,
         tps: 0,
@@ -100,8 +114,62 @@ test("createAntigravityLiveTpsMeter ignores pre-existing history and tails new l
       assert.equal(snap.available, true);
       assert.equal(snap.activeSessions, 1);
       assert.equal(snap.tps, 150);
+      assert.ok(notifications > 1);
+
+      unsubscribe();
+      const beforeUnsubscribe = notifications;
+      appendFileSync(transcript, stepLine("GENERIC", fakeNow) + "\n");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(notifications, beforeUnsubscribe);
     } finally {
       meter.stop();
+      unsubscribe();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("notifies availability transitions and isolates throwing listeners", () => {
+  const root = mkdtempSync(join(tmpdir(), "oc2-agy-live-"));
+  try {
+    const brainDir = join(root, ".gemini", "antigravity-cli", "brain");
+    mkdirSync(brainDir, { recursive: true });
+    const meter = createAntigravityLiveTpsMeter({
+      root,
+      now: () => NOW,
+      pollIntervalMs: 25,
+    });
+
+    const states: boolean[] = [];
+    let calls = 0;
+    const unsubscribeGood = subscribeMeter(meter, () => {
+      calls += 1;
+      states.push(meter.snapshot().available);
+    });
+    const unsubscribeThrow = subscribeMeter(meter, () => {
+      throw new Error("listener failure");
+    });
+
+    meter.start();
+    try {
+      assert.equal(calls, 1);
+      assert.deepEqual(states, [true]);
+
+      meter.stop();
+      assert.equal(calls, 2);
+      assert.deepEqual(states, [true, false]);
+
+      unsubscribeGood();
+      unsubscribeThrow();
+      const beforeResubscribe = calls;
+      meter.start();
+      meter.stop();
+      assert.equal(calls, beforeResubscribe);
+    } finally {
+      meter.stop();
+      unsubscribeGood();
+      unsubscribeThrow();
     }
   } finally {
     rmSync(root, { recursive: true, force: true });

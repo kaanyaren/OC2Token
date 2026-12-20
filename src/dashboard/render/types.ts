@@ -200,6 +200,12 @@ export interface LiveTpsView {
   readonly activeSessions: number;
   /** Rolling 10-minute average used for adaptive color. */
   readonly averageTps?: number;
+  /**
+   * Continuous color level from the animator: 0 = red, 1 = orange,
+   * 2 = green. When absent, the renderer derives a discrete color from the
+   * TPS/average thresholds as before.
+   */
+  readonly rateLevel?: number;
 }
 
 /** Vertical sizes offered for the live TPS banner. */

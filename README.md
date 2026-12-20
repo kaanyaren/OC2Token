@@ -168,13 +168,15 @@ Settings persist under the cache directory (`~/Library/Caches/oc2token` on macOS
 
 **Top cards.** Four or six cards are shown; the Settings panel chooses how many (`Cards shown`) and which windows occupy the slots (`hour`, `day`, `week`, `month` by default, plus dashboard-only `15m`, `30m`, `2h`, `5h`). The same card may occupy two slots. Six-card mode is fixed duration-ascending (`30m`, `hour`, `2h`, `5h`, day, Month); switching back to four restores your remembered four. Hour trends use 15-second buckets, day trends 2.5-minute buckets, week trends 90-minute buckets, and month trends 3-hour buckets, so the 15-minute graph shows 60 bars, the week graph 112, and the month graph 240. The 2-hour card uses dedicated 37.5-second range buckets (192 bars) collected alongside the day window, falling back to sliced day buckets on old caches; the 5-hour card slices one hundred twenty 2.5-minute day buckets. The short ranges are derived from already-collected data and never change collection totals, JSON, table, or CLI output: a card with no evidence in range shows `n/a`. Short-range model/provider splits combine per-bucket stats evidence with record evidence; project splits combine per-project stats calls for that exact range with records.
 
-**Live TPS.** A large aggregate TPS (tokens per second) readout sits directly under the top cards. One subscription to the local service's global event stream covers every active OpenCode2 session — all open OpenCode2 windows, not just this one. The number is an estimate from streamed text and reasoning deltas, recalibrated as each step ends, because exact provider token counts only arrive at step end. Toggle it from Settings → Display → Live TPS, and choose a 1, 3, or 5-row size with the TPS size row; no plugin or extra setup is needed. Colour compares the live rate with the 10-minute average: green at 125% or more, orange between 75% and 125%, red below 75%.
+**Live TPS.** A large aggregate TPS (tokens per second) readout sits directly under the top cards. One subscription to the local service's global event stream covers every active OpenCode2 session — all open OpenCode2 windows, not just this one. The number is an estimate from streamed text and reasoning deltas, recalibrated as each step ends, because exact provider token counts only arrive at step end. The rate uses a 250 ms rolling window with hold/exponential decay over a 2–3 s active-session window, so it reacts quickly and eases to idle instead of snapping to zero. The dashboard animates the displayed value with an interruptible critically damped spring that retargets from its current position and velocity, keeps a fixed-width numeric slot, and interpolates the rate colour smoothly. Toggle it from Settings → Display → Live TPS, and choose a 1, 3, or 5-row size with the TPS size row; no plugin or extra setup is needed. Colour compares the live rate with the 10-minute average: green at 125% or more, orange between 75% and 125%, red below 75%.
 
 **Theme.** Purple carries structure, orange carries activity and focus, cyan carries inputs. Respects `NO_COLOR` and `--no-color`.
 
 **Help.** `?` opens a keymap panel above the footer (collapse, card slots, mouse actions, settings) instead of echoing the footer. `?` again or `Esc` closes it.
 
 **Height.** In an interactive terminal the status/footer block pins to the bottom row, using the full terminal height; cards, trend, and tables stay top-anchored. Pipes, tests, and `--once` output stay packed as before.
+
+**Rendering.** Frames are event-driven and coalesced: up to 30 fps when synchronized output is supported, with a 10–15 fps fallback on tmux, SSH, and unsupported terminals. Only changed rows and cells are repainted, and redraws stop once idle or settled. When supported, frames are wrapped in DEC synchronized output (`CSI ?2026h` / `CSI ?2026l`); set `OC2TOKEN_SYNC_OUTPUT=0` to disable or `OC2TOKEN_SYNC_OUTPUT=1` to force it.
 
 **Collapsible tables.** Breakdown tables with more than 3 rows start collapsed, showing the top 3 plus a `+N more · click to expand` hint. Left-click or right-click the table header (or `Tab` to focus a table, then `Space`) to expand/collapse. Collapse state resets to collapsed on each refresh.
 
@@ -214,7 +216,7 @@ Options:
 
 ### 💰 Costs (estimates only)
 
-`costs`, `costsByProvider`, `costsByProject`, and per-breakdown `cost` fields are **rough USD estimates**, not bills. Pricing is compiled from public provider pages **as of 2026-09-02** (`src/pricing/pricing.ts:11-16`); rates change without notice and subscription/Zen at-cost pricing may differ from what you actually pay.
+`costs`, `costsByProvider`, `costsByProject`, and per-breakdown `cost` fields are **rough USD estimates**, not bills. Pricing is compiled from public provider pages **as of 2026-12-18** (`src/pricing/pricing.ts:6`); rates change without notice and subscription/Zen at-cost pricing may differ from what you actually pay. `opendesign/*` uses OpenDesign Go list prices, so its cost columns show list usage value — not the subscription fee or plan credit multipliers.
 
 - Unknown models return `undefined` pricing (`pricingForModel` → `undefined`), surfaced as `null` cost in JSON. There is **no generic fallback price** — an unknown model contributes tokens but no dollars.
 - `estimatedCostForBreakdowns(breakdowns, strict=true)` returns `undefined` if **any** model is unknown; the non-strict/partial variant skips unknown models instead. Window-level `costs` use the partial (skip-unknown) aggregation.
@@ -316,6 +318,7 @@ Use `--format json` for pretty-printed JSON without exiting interactive mode fal
 | Project filter | `--project my-project` | Scopes OpenCode collection only |
 | Providers | `--source codex` | Persisted via Settings panel |
 | Color | `--no-color` | `NO_COLOR=1` disables all ANSI |
+| Synchronized output | — | `OC2TOKEN_SYNC_OUTPUT=0` disables; `OC2TOKEN_SYNC_OUTPUT=1` forces |
 
 A corrupt or future cache is ignored — the live service is always the authority; the cache is an optimization.
 

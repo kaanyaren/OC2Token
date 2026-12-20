@@ -1,9 +1,9 @@
 import type { UsageTotals } from "../domain/tokens.js";
 
 /** Version of this pricing table. Bump on any rate/model change. */
-export const PRICING_VERSION = 2;
+export const PRICING_VERSION = 3;
 /** ISO date the rates in this table were last verified against official sources. */
-export const PRICING_AS_OF = "2026-09-04";
+export const PRICING_AS_OF = "2026-12-18";
 
 export interface ModelPricing {
   readonly input: number; // USD per 1M input tokens
@@ -18,6 +18,7 @@ export interface ModelPricing {
 // - Anthropic: anthropic.com/pricing, platform.claude.com
 // - Google: ai.google.dev/gemini-api/docs/pricing
 // - OpenCode Zen: opencode.ai/zen + opencode.ai/docs/zen + opencode.ai/docs/go (opencode/* at-cost, 2026-09-04)
+// - OpenDesign Go: amr-api.open-design.ai/api/v1/public/model-prices (opendesign/* list rates, 2026-12-18)
 // - OpenRouter fallback for opencode/* models missing from Zen docs:
 //   openrouter.ai/api/v1/models + openrouter.ai/meta/muse-spark-1.3-contributor
 //   (paid Contributor SKU not listed in Zen docs, only the Free variant is).
@@ -96,6 +97,31 @@ const PRICING_ZEN_MUSE_SPARK: ModelPricing = { input: 1.25, output: 4.25, reason
 // cacheWrite = input (same convention as the standard Muse Spark entry above).
 const PRICING_ZEN_MUSE_SPARK_CONTRIBUTOR: ModelPricing = { input: 0.10, output: 0.20, reasoning: 0.20, cacheRead: 0.002, cacheWrite: 0.10 };
 const PRICING_FREE: ModelPricing = { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 };
+
+// OpenDesign Go list prices (USD per 1M tokens) from the public model-prices
+// API. Subscription credits apply plan multipliers to list usage; these are
+// list-value estimates, not the subscription bill. Cache write falls back to
+// input where the API omits it; long-context tiers are not modeled.
+const OPENDESIGN_PRICING: Record<string, ModelPricing> = {
+  "claude-haiku-5.5": { input: 0.1, output: 0.5, reasoning: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  "deepseek-v4-flash": { input: 0.44, output: 1.32, reasoning: 1.32, cacheRead: 0.014, cacheWrite: 0.44 },
+  "deepseek-v4-flash-vision-exp": { input: 0.44, output: 1.32, reasoning: 1.32, cacheRead: 0.014, cacheWrite: 0.44 },
+  "deepseek-v4-pro": { input: 1.32, output: 3.96, reasoning: 3.96, cacheRead: 0.044, cacheWrite: 1.32 },
+  "deepseek-v4.1-flash": { input: 0.3, output: 1.2, reasoning: 1.2, cacheRead: 0.006, cacheWrite: 0.3 },
+  "deepseek-v4.1-flash-1214": { input: 0.3, output: 1.2, reasoning: 1.2, cacheRead: 0.006, cacheWrite: 0.3 },
+  "deepseek-v4.1-flash-eco": { input: 0.3, output: 1.2, reasoning: 1.2, cacheRead: 0.006, cacheWrite: 0.3 },
+  "deepseek-v4.1-flash-eco-1214": { input: 0.3, output: 1.2, reasoning: 1.2, cacheRead: 0.006, cacheWrite: 0.3 },
+  "glm-5.3-flash": { input: 0.075, output: 0.25, reasoning: 0.25, cacheRead: 0.015, cacheWrite: 0.075 },
+  "glm-5.3-flashx": { input: 0.37, output: 1.25, reasoning: 1.25, cacheRead: 0.075, cacheWrite: 0.37 },
+  "glm-5.4": { input: 1.4, output: 4.4, reasoning: 4.4, cacheRead: 0.26, cacheWrite: 1.4 },
+  "gpt-6-luna": { input: 0.1, output: 0.5, reasoning: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  "kimi-k2.7-code": { input: 0.95, output: 4, reasoning: 4, cacheRead: 0.19, cacheWrite: 0.95 },
+  "mimo-v2.6-flash": { input: 0.14, output: 0.28, reasoning: 0.28, cacheRead: 0.0028, cacheWrite: 0.14 },
+  "mimo-v2.6-pro": { input: 0.435, output: 0.87, reasoning: 0.87, cacheRead: 0.0036, cacheWrite: 0.435 },
+  "minimax-m3.1-flash": { input: 0.15, output: 0.6, reasoning: 0.6, cacheRead: 0.015, cacheWrite: 0.15 },
+  "minimax-m4": { input: 0.8, output: 3.1, reasoning: 3.1, cacheRead: 0.05, cacheWrite: 0.8 },
+  "muse-ember-1.1": { input: 0.1, output: 0.5, reasoning: 0.5, cacheRead: 0.004, cacheWrite: 0.125 },
+};
 
 const PRICING_GEMINI_3_PRO = PRICING_GEMINI_31_PRO;
 const PRICING_GEMINI_3_FLASH = PRICING_GEMINI_36_FLASH;
@@ -264,6 +290,10 @@ const EXACT_PRICING: Record<string, ModelPricing> = {
   "opencode/muse-spark-1.3-contributor-free": PRICING_FREE,
   "opencode/qwen3.7-plus": PRICING_ZEN_QWEN_37_MAX,
 };
+
+for (const [model, pricing] of Object.entries(OPENDESIGN_PRICING)) {
+  EXACT_PRICING[`opendesign/${model}`] = pricing;
+}
 
 function stripPricingSuffix(value: string): string {
   return value.replace(/-(high|medium|low|agent)$/i, "");

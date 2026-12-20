@@ -21,6 +21,7 @@ import {
   renderJSON,
   renderTable,
   stripAnsi,
+  synchronizedOutputSupported,
   type DashboardCardKind,
   type DashboardSnapshotInput,
   type LiveTpsSize,
@@ -33,6 +34,7 @@ import {
   type ApplicationOptions,
 } from "./application.js";
 import { RefreshCoordinator } from "./dashboard/state/index.js";
+import { LiveTpsAnimation } from "./dashboard/state/live-tps-animation.js";
 import {
   createUsageWindows,
   isProviderKind,
@@ -478,10 +480,11 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
     monotonicNow: () => Number(process.hrtime.bigint()) / 1_000_000,
   };
   const fallback = emptyCollectionResult(clock.wallNow(), options.timezone);
-  const liveTps = createCompositeLiveTpsMeter([
+  const liveMeter = createCompositeLiveTpsMeter([
     createLiveTpsMeter(),
     createAntigravityLiveTpsMeter(),
   ]);
+  const liveAnimation = new LiveTpsAnimation(liveMeter);
   const coordinator = new RefreshCoordinator({
     source: adapterSource.source,
     clock,
@@ -495,6 +498,12 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
   let help = false;
   let projectsVisible = false;
   let running = true;
+  const syncOutput = Boolean(io.stdout.isTTY) && synchronizedOutputSupported();
+  // Synchronized output supports 30fps local rendering; multiplexers/SSH and
+  // terminals without atomic frames use a gentler 12fps fallback.
+  const frameIntervalMs = syncOutput ? 33 : 83;
+  let lastFrameAt = 0;
+  let animationTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Breakdown table collapse state. Kept across refreshes so an expanded table
   // stays expanded. Not persisted to disk.
@@ -541,7 +550,25 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
     : settingsState.visibleCards[0]!;
   let appliedEnabled = new Set(settingsState.enabledProviders);
   let appliedInterval = initialSchedulerInterval;
-  if (settingsState.showLiveTps) liveTps.start();
+  if (settingsState.showLiveTps) liveMeter.start();
+  const unsubscribeLive = liveMeter.subscribe?.(() => {
+    if (!running || !settingsState.showLiveTps) return;
+    requestLiveFrame();
+  });
+
+  /** Schedule the next coalesced animation frame; no-op when one is pending. */
+  function requestLiveFrame(): void {
+    if (!running || animationTimer !== undefined || !settingsState.showLiveTps) return;
+    const elapsed = Date.now() - lastFrameAt;
+    const delay = elapsed >= frameIntervalMs ? 0 : Math.max(0, frameIntervalMs - elapsed);
+    animationTimer = setTimeout(() => {
+      animationTimer = undefined;
+      if (running) draw();
+    }, delay);
+    if (typeof animationTimer === "object" && animationTimer !== null && "unref" in animationTimer) {
+      (animationTimer as unknown as { unref(): void }).unref();
+    }
+  }
 
   const persistCurrentSettings = (): void => {
     void saveDashboardSettings({
@@ -599,8 +626,9 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
   /** Toggle the live TPS banner and its event subscription. */
   const toggleLiveTps = (): void => {
     settingsState.showLiveTps = !settingsState.showLiveTps;
-    if (settingsState.showLiveTps) liveTps.start();
-    else liveTps.stop();
+    if (settingsState.showLiveTps) liveMeter.start();
+    else liveMeter.stop();
+    liveAnimation.reset();
     persistCurrentSettings();
     draw();
   };
@@ -655,6 +683,7 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
 
   const draw = () => {
     const state = coordinator.getState();
+    const liveView = liveAnimation.sample();
     const input = dashboardInput(state, fallback, clock.wallNow(), clock.monotonicNow());
     const frame = renderDashboard(input, {
       isTTY: true,
@@ -668,7 +697,7 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
       selectedWindow: selectedCard,
       help,
       appVersion: VERSION,
-      liveTps: liveTps.snapshot(),
+      liveTps: liveView,
       // Always pass table visibility so hidden tables stay hidden when the
       // panel is closed; the panel itself only renders when visible.
       settings: {
@@ -689,13 +718,23 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
       ...(projectsVisible ? { projects: { visible: true } } : {}),
     });
     frameLines = frame.split("\n").map((line) => stripAnsi(line));
-    io.stdout.write(redraw.render(frame, { isTTY: true, ansi: true, color: options.color }));
+    io.stdout.write(
+      redraw.render(frame, { isTTY: true, ansi: true, color: options.color, synchronized: syncOutput }),
+    );
+    lastFrameAt = Date.now();
+    if (liveAnimation.isActive()) requestLiveFrame();
   };
 
   const stop = async () => {
     if (!running) return;
     running = false;
-    liveTps.stop();
+    unsubscribeLive?.();
+    if (animationTimer !== undefined) {
+      clearTimeout(animationTimer);
+      animationTimer = undefined;
+    }
+    liveAnimation.reset();
+    liveMeter.stop();
     await coordinator.quit();
     if (io.stdin.isTTY) io.stdin.setRawMode?.(false);
     io.stdin.pause();
@@ -1387,13 +1426,16 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
     if (!running) return;
     const state = coordinator.getState();
     const second = Math.floor(clock.monotonicNow() / 1000);
-    const live = liveTps.snapshot();
-    const tpsKey = `${live.available}:${live.activeSessions}:${live.tps.toFixed(1)}:${live.averageTps.toFixed(1)}`;
+    const live = liveMeter.snapshot();
+    const rawKey = `${live.available}:${live.activeSessions}:${live.tps.toFixed(1)}:${live.averageTps.toFixed(1)}`;
     const active = state.status === "refreshing";
-    if (active || second !== lastHeartbeatSecond || tpsKey !== lastTpsKey) {
+    if (active || second !== lastHeartbeatSecond) {
       lastHeartbeatSecond = second;
-      lastTpsKey = tpsKey;
+      lastTpsKey = rawKey;
       draw();
+    } else if (rawKey !== lastTpsKey) {
+      lastTpsKey = rawKey;
+      requestLiveFrame();
     }
   }, 250);
   if (typeof heartbeat === "object" && heartbeat !== null && "unref" in heartbeat) {

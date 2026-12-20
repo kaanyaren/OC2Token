@@ -29,7 +29,30 @@ export const ANSI = Object.freeze({
   cursorHome: "\u001b[H",
   cursorHide: "\u001b[?25l",
   cursorShow: "\u001b[?25h",
+  // Synchronized output (DECSET 2026): terminals that support it present the
+  // wrapped frame atomically, avoiding tearing and flicker during redraws.
+  syncBegin: "\u001b[?2026h",
+  syncEnd: "\u001b[?2026l",
 });
+
+/** 1-based cursor position (CUP) escape. */
+export function cursorTo(row: number, column = 1): string {
+  return `\u001b[${row};${column}H`;
+}
+
+/**
+ * Whether synchronized output should be used for this terminal environment.
+ * An explicit OC2TOKEN_SYNC_OUTPUT override wins; otherwise multiplexers and
+ * SSH sessions fall back to plain redraws, as does TERM=dumb.
+ */
+export function synchronizedOutputSupported(env: NodeJS.ProcessEnv = process.env): boolean {
+  const override = env.OC2TOKEN_SYNC_OUTPUT;
+  if (override === "1" || override === "true") return true;
+  if (override === "0" || override === "false") return false;
+  if (env.TERM === "dumb") return false;
+  if (env.TMUX || env.STY || env.ZELLIJ || env.SSH_CONNECTION || env.SSH_TTY) return false;
+  return true;
+}
 
 export interface AnsiOptions {
   readonly isTTY?: boolean;
