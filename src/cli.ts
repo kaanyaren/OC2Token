@@ -16,6 +16,8 @@ import {
   normalizeVisibleCards,
   nextLiveTpsSize,
   normalizeLiveTpsSize,
+  normalizeLiveTpsRate,
+  nextLiveTpsRate,
   REFRESH_PRESETS,
   renderDashboard,
   renderJSON,
@@ -24,6 +26,7 @@ import {
   synchronizedOutputSupported,
   type DashboardCardKind,
   type DashboardSnapshotInput,
+  type LiveTpsRate,
   type LiveTpsSize,
 } from "./output/index.js";
 import {
@@ -524,6 +527,7 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
     showProjectsTable: boolean;
     showLiveTps: boolean;
     liveTpsSize: LiveTpsSize;
+    liveTpsRate: LiveTpsRate;
     visibleCards: DashboardCardKind[];
     /** Opposite-size set remembered across count toggles. */
     inactiveCards: DashboardCardKind[];
@@ -536,6 +540,7 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
     showProjectsTable: persisted?.showProjectsTable !== false,
     showLiveTps: persisted?.showLiveTps !== false,
     liveTpsSize: normalizeLiveTpsSize(persisted?.liveTpsSize),
+    liveTpsRate: normalizeLiveTpsRate(persisted?.liveTpsRate),
     visibleCards: normalizeVisibleCards(persisted?.visibleCards),
     inactiveCards: normalizeVisibleCards(
       persisted?.inactiveCards,
@@ -559,8 +564,9 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
   /** Schedule the next coalesced animation frame; no-op when one is pending. */
   function requestLiveFrame(): void {
     if (!running || animationTimer !== undefined || !settingsState.showLiveTps) return;
+    const interval = settingsState.liveTpsRate === "2ps" ? 500 : frameIntervalMs;
     const elapsed = Date.now() - lastFrameAt;
-    const delay = elapsed >= frameIntervalMs ? 0 : Math.max(0, frameIntervalMs - elapsed);
+    const delay = elapsed >= interval ? 0 : Math.max(0, interval - elapsed);
     animationTimer = setTimeout(() => {
       animationTimer = undefined;
       if (running) draw();
@@ -578,6 +584,7 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
       showProjectsTable: settingsState.showProjectsTable,
       showLiveTps: settingsState.showLiveTps,
       liveTpsSize: settingsState.liveTpsSize,
+      liveTpsRate: settingsState.liveTpsRate,
       visibleCards: [...settingsState.visibleCards],
       inactiveCards: [...settingsState.inactiveCards],
     }, options.cacheDirectory);
@@ -640,6 +647,13 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
     draw();
   };
 
+  const cycleLiveTpsRate = (): void => {
+    settingsState.liveTpsRate = nextLiveTpsRate(settingsState.liveTpsRate);
+    liveAnimation.reset();
+    persistCurrentSettings();
+    draw();
+  };
+
   const applySettings = (): void => {
     // Providers
     const enabledArray = [...settingsState.enabledProviders].sort();
@@ -683,7 +697,7 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
 
   const draw = () => {
     const state = coordinator.getState();
-    const liveView = liveAnimation.sample();
+    const liveView = settingsState.liveTpsRate === "2ps" ? liveMeter.snapshot() : liveAnimation.sample();
     const input = dashboardInput(state, fallback, clock.wallNow(), clock.monotonicNow());
     const frame = renderDashboard(input, {
       isTTY: true,
@@ -708,6 +722,7 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
         showProjectsTable: settingsState.showProjectsTable,
         showLiveTps: settingsState.showLiveTps,
         liveTpsSize: settingsState.liveTpsSize,
+        liveTpsRate: settingsState.liveTpsRate,
         visibleCards: [...settingsState.visibleCards],
         inactiveCards: [...settingsState.inactiveCards],
         focusedIndex: settingsState.focusedIndex,
@@ -722,7 +737,7 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
       redraw.render(frame, { isTTY: true, ansi: true, color: options.color, synchronized: syncOutput }),
     );
     lastFrameAt = Date.now();
-    if (liveAnimation.isActive()) requestLiveFrame();
+    if (settingsState.liveTpsRate === "2ps" || liveAnimation.isActive()) requestLiveFrame();
   };
 
   const stop = async () => {
@@ -823,6 +838,11 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
         if (line.includes("TPS size:")) {
           settingsState.focusedIndex = SETTINGS_ROWS.liveTpsSize;
           cycleLiveTpsSize();
+          return;
+        }
+        if (line.includes("TPS rate:")) {
+          settingsState.focusedIndex = SETTINGS_ROWS.liveTpsRate;
+          cycleLiveTpsRate();
           return;
         }
         const cardSlot = line.match(/Card ([1-6]):/);
@@ -1237,6 +1257,8 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
               toggleLiveTps();
             } else if (settingsState.focusedIndex === SETTINGS_ROWS.liveTpsSize) {
               cycleLiveTpsSize();
+            } else if (settingsState.focusedIndex === SETTINGS_ROWS.liveTpsRate) {
+              cycleLiveTpsRate();
             } else if (
               settingsState.focusedIndex >= SETTINGS_ROWS.cards &&
               settingsState.focusedIndex < SETTINGS_ROWS.cards + 6
@@ -1346,6 +1368,8 @@ async function runDashboard(options: CliOptions, io: CliIO): Promise<number> {
             toggleLiveTps();
           } else if (settingsState.focusedIndex === SETTINGS_ROWS.liveTpsSize) {
             cycleLiveTpsSize();
+          } else if (settingsState.focusedIndex === SETTINGS_ROWS.liveTpsRate) {
+            cycleLiveTpsRate();
           }
           i += 1;
           continue;

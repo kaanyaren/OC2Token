@@ -42,6 +42,7 @@ import {
   DEFAULT_WIDE_CARDS,
   isDerivedCardKind,
   normalizeDashboardSnapshot,
+  normalizeLiveTpsRate,
   normalizeVisibleCards,
   type BreakdownTotal,
   type DashboardCardKind,
@@ -232,7 +233,7 @@ function cardLines(
   const totalLabel = inner < 15 ? "Total" : "Recorded";
   // Unmeasured derived ranges show n/a, never a zero that reads as measured.
   // Otherwise the card shows the exact count ("1,132,234,235"), with a
-  // "tokens" suffix when it fits and a compact fallback ("1.1B") on cards too
+  // "T" suffix when it fits and a compact fallback ("1.1B") on cards too
   // narrow for the full number — padding never truncates, so an overflowing
   // value would break the card border.
   let totalValue: string;
@@ -240,8 +241,8 @@ function cardLines(
     totalValue = "n/a";
   } else {
     const exact = formatExactTokenCount(window.totals.recorded_total);
-    if (lineWidth(`${totalLabel}  ${exact} tokens`) <= inner) {
-      totalValue = `${exact} tokens`;
+    if (lineWidth(`${totalLabel}  ${exact} T`) <= inner) {
+      totalValue = `${exact} T`;
     } else if (lineWidth(`${totalLabel}  ${exact}`) <= inner) {
       totalValue = exact;
     } else {
@@ -1018,6 +1019,17 @@ function renderSettingsPanel(
   const sizeContent = `${sizePrefix}${themeWhite(truncate(sizeLabel, sizeAvail), color, true)}`;
   lines.push(
     padPrefix + `│${pad(sizeFocused ? `${sizeContent}${themeOrange(sizeSuffix, color)}` : sizeContent, inner)}│`,
+  );
+
+  const rateFocused = settings.focusedIndex === SETTINGS_ROWS.liveTpsRate;
+  const rateValue = normalizeLiveTpsRate(settings.liveTpsRate);
+  const ratePrefix = rateFocused ? themeOrange("▶ ", color, true) : "  ";
+  const rateSuffix = rateFocused ? "  ← cycle" : "";
+  const rateAvail = Math.max(4, inner - 4 - (rateFocused ? 10 : 0));
+  const rateLabel = rateValue === "smooth" ? "TPS rate: smooth" : "TPS rate: 2/s";
+  const rateContent = `${ratePrefix}${themeWhite(truncate(rateLabel, rateAvail), color, true)}`;
+  lines.push(
+    padPrefix + `│${pad(rateFocused ? `${rateContent}${themeOrange(rateSuffix, color)}` : rateContent, inner)}│`,
   );
 
   lines.push(padPrefix + `│${" ".repeat(inner)}│`);

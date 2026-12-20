@@ -180,6 +180,8 @@ export interface DashboardSettingsView {
   readonly showLiveTps?: boolean;
   /** Live TPS banner height in rows: 1, 3, or 5. Undefined (legacy) means 3. */
   readonly liveTpsSize?: LiveTpsSize;
+  /** TPS visual update rate. Undefined (legacy) means "2ps". */
+  readonly liveTpsRate?: LiveTpsRate;
   /** Four or six visible top cards. Undefined (legacy) means hour/day/week/month. */
   readonly visibleCards?: ReadonlyArray<DashboardCardKind>;
   /**
@@ -224,6 +226,24 @@ export function normalizeLiveTpsSize(value: unknown): LiveTpsSize {
 export function nextLiveTpsSize(value: LiveTpsSize): LiveTpsSize {
   const index = LIVE_TPS_SIZES.indexOf(value);
   return LIVE_TPS_SIZES[(index + 1) % LIVE_TPS_SIZES.length]!;
+}
+
+/** Live TPS visual update rates. */
+export const LIVE_TPS_RATES = ["2ps", "smooth"] as const;
+export type LiveTpsRate = (typeof LIVE_TPS_RATES)[number];
+
+export function isLiveTpsRate(value: unknown): value is LiveTpsRate {
+  return value === "2ps" || value === "smooth";
+}
+
+export function normalizeLiveTpsRate(value: unknown): LiveTpsRate {
+  return isLiveTpsRate(value) ? value : "2ps";
+}
+
+/** Cycle 2ps -> smooth -> 2ps. */
+export function nextLiveTpsRate(value: LiveTpsRate): LiveTpsRate {
+  const index = LIVE_TPS_RATES.indexOf(value);
+  return LIVE_TPS_RATES[(index + 1) % LIVE_TPS_RATES.length]!;
 }
 
 export interface DashboardRenderOptions {

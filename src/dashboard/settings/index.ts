@@ -7,9 +7,11 @@ import { isProviderKind } from "../../domain/records.js";
 import {
   DEFAULT_VISIBLE_CARDS,
   DEFAULT_WIDE_CARDS,
+  normalizeLiveTpsRate,
   normalizeLiveTpsSize,
   normalizeVisibleCards,
   type DashboardCardKind,
+  type LiveTpsRate,
   type LiveTpsSize,
 } from "../render/types.js";
 
@@ -34,8 +36,8 @@ const LEGACY_ALL_PROVIDER_KINDS: readonly ProviderKind[] = ["opencode", "codex",
 
 /**
  * Settings focus rows, numbered in the order the panel *renders* them:
- * providers (0-4) -> display toggles (5-7) -> TPS size (8) -> card slots
- * (9-14) -> card count (15) -> refresh interval (16).
+ * providers (0-4) -> display toggles (5-7) -> TPS size (8) -> TPS update rate
+ * (9) -> card slots (10-15) -> card count (16) -> refresh interval (17).
  *
  * All six slot rows always render; slots at or past the visible count are
  * dimmed placeholders so the indices below never shift when toggling
@@ -48,10 +50,11 @@ export const SETTINGS_ROWS = {
   providers: 0,
   tables: 5,
   liveTpsSize: 8,
-  cards: 9,
-  cardCount: 15,
-  refresh: 16,
-  count: 17,
+  liveTpsRate: 9,
+  cards: 10,
+  cardCount: 16,
+  refresh: 17,
+  count: 18,
 } as const;
 
 export interface DashboardSettings {
@@ -65,6 +68,8 @@ export interface DashboardSettings {
   readonly showLiveTps?: boolean;
   /** Live TPS banner height in rows (default 3 for legacy files). */
   readonly liveTpsSize?: LiveTpsSize;
+  /** TPS visual update rate (default "2ps" for legacy files). */
+  readonly liveTpsRate?: LiveTpsRate;
   /** Four or six visible top cards (default hour/day/week/month for legacy files). */
   readonly visibleCards?: ReadonlyArray<DashboardCardKind>;
   /** Inactive card set of the opposite size (remembered across count toggles). */
@@ -165,6 +170,7 @@ export function normalizeSettings(value: unknown): DashboardSettings {
       showProjectsTable: true,
       showLiveTps: true,
       liveTpsSize: 3,
+      liveTpsRate: "2ps",
       visibleCards: [...DEFAULT_VISIBLE_CARDS],
       inactiveCards: [...DEFAULT_WIDE_CARDS],
     };
@@ -187,6 +193,7 @@ export function normalizeSettings(value: unknown): DashboardSettings {
     showProjectsTable: record.showProjectsTable !== false,
     showLiveTps: record.showLiveTps !== false,
     liveTpsSize: normalizeLiveTpsSize(record.liveTpsSize),
+    liveTpsRate: normalizeLiveTpsRate(record.liveTpsRate),
     // Missing (legacy settings.json) means the legacy hour/day/week/month layout.
     visibleCards: active,
     inactiveCards: inactive,
@@ -246,6 +253,7 @@ export async function saveDashboardSettings(settings: DashboardSettings, cacheDi
       showProjectsTable: settings.showProjectsTable !== false,
       showLiveTps: settings.showLiveTps !== false,
       liveTpsSize: normalizeLiveTpsSize(settings.liveTpsSize),
+      liveTpsRate: normalizeLiveTpsRate(settings.liveTpsRate),
       visibleCards: active,
       inactiveCards: normalizeVisibleCards(settings.inactiveCards, active.length > 4 ? 4 : 6),
     },

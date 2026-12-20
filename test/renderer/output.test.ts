@@ -11,7 +11,9 @@ import {
   footerClickAction,
   footerTokenAtX,
   formatTokenCount,
+  nextLiveTpsRate,
   normalizeDashboardSnapshot,
+  normalizeLiveTpsRate,
   normalizeVisibleCards,
   renderDashboard,
   renderInPlace,
@@ -341,6 +343,17 @@ test("live TPS size setting reserves 1, 3, or 5 rows", () => {
   assert.equal(normalizeSettings({ liveTpsSize: 2 }).liveTpsSize, 3);
   assert.equal(normalizeSettings({ liveTpsSize: 4 }).liveTpsSize, 3);
   assert.equal(normalizeSettings({ liveTpsSize: 5 }).liveTpsSize, 5);
+
+  assert.equal(normalizeSettings({}).liveTpsRate, "2ps");
+  assert.equal(normalizeSettings({ liveTpsRate: "smooth" }).liveTpsRate, "smooth");
+  assert.equal(normalizeSettings({ liveTpsRate: "fast" }).liveTpsRate, "2ps");
+  assert.equal(normalizeSettings({ liveTpsRate: 4 }).liveTpsRate, "2ps");
+  assert.equal(normalizeSettings({ liveTpsRate: null }).liveTpsRate, "2ps");
+  assert.equal(normalizeLiveTpsRate("2ps"), "2ps");
+  assert.equal(normalizeLiveTpsRate("smooth"), "smooth");
+  assert.equal(normalizeLiveTpsRate("fast"), "2ps");
+  assert.equal(nextLiveTpsRate("2ps"), "smooth");
+  assert.equal(nextLiveTpsRate("smooth"), "2ps");
 
   const states = [
     { available: true, tps: 42.3, activeSessions: 2 },
@@ -1385,6 +1398,23 @@ test("settings panel lists the four card slots", () => {
   assert.match(plain, /Cards shown: 4/);
   assert.match(plain, /◉ Live TPS/);
   assert.match(plain, /TPS size: 3 lines/);
+  assert.match(plain, /TPS rate: 2\/s/);
+
+  const smooth = renderDashboard(fixture(), {
+    isTTY: false,
+    color: false,
+    width: 100,
+    selectedWindow: "day",
+    settings: {
+      visible: true,
+      enabledProviders: ["opencode"],
+      refreshIntervalSeconds: 300,
+      focusedIndex: SETTINGS_ROWS.cards,
+      visibleCards: ["15m", "hour", "day", "week"],
+      liveTpsRate: "smooth",
+    },
+  });
+  assert.match(smooth, /TPS rate: smooth/);
 });
 
 test("settings focus index order follows the rendered row order", () => {
@@ -1424,6 +1454,7 @@ test("settings focus index order follows the rendered row order", () => {
     "◉ Projects table",
     "◉ Live TPS",
     "TPS size: 3 lines",
+    "TPS rate: 2/s",
     "Card 1: 15m",
     "Card 2: Hour",
     "Card 3: Today",
@@ -1435,7 +1466,7 @@ test("settings focus index order follows the rendered row order", () => {
   ]);
 });
 
-test("top cards show exact token counts with a tokens suffix when it fits", () => {
+test("top cards show exact token counts with a T suffix when it fits", () => {
   const windows = Object.values(createUsageWindows(NOW, "UTC"));
   const totals = toUsageTotals({ input: 1000000000, output: 100000000, reasoning: 32234235, cacheRead: 0, cacheWrite: 0 });
   const input: Record<string, unknown> = {
@@ -1448,7 +1479,7 @@ test("top cards show exact token counts with a tokens suffix when it fits", () =
   };
   // Wide cards fit the exact count plus suffix: 1,000,000,000 + 100,000,000 + 32,234,235.
   const wide = renderDashboard(input, { isTTY: false, color: false, width: 200, selectedWindow: "day" });
-  assert.match(wide, /1,132,234,235 tokens/);
+  assert.match(wide, /1,132,234,235 T/);
   // Narrow cards fall back to the compact form to preserve the border.
   const narrow = renderDashboard(input, { isTTY: false, color: false, width: 20, selectedWindow: "day" });
   assert.match(narrow, /1\.1B/);
