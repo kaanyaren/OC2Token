@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>macOS-first terminal dashboard for coding-agent token usage</strong><br/>
-  Unified, privacy-preserving telemetry for <code>opencode</code> · <code>codex</code> · <code>antigravity</code> · <code>pi</code> · <code>deepseek</code> · <code>freebuff</code>
+  Unified, privacy-preserving telemetry for <code>opencode</code> · <code>codex</code> · <code>antigravity</code> · <code>pi</code> · <code>deepseek</code> · <code>freebuff</code> · <code>Mistral Vibe</code>
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 OpenCode 2 records rich token telemetry locally, but the raw message stream is noisy and per-provider. **OC2Token** is a single, fast, terminal-native console that:
 
-- aggregates **six providers** (`opencode`, `codex`, `antigravity`, `pi`, `deepseek`, `freebuff`) into one unified report
+- aggregates **seven providers** (`opencode`, `codex`, `antigravity`, `pi`, `deepseek`, `freebuff`, `vibe`) into one unified report
 - shows four exact windows — **last 60 minutes · today · this week · last month** (a rolling 30 days) — with local-day and ISO-week semantics
 - visualises a **sparkline trend**, per-model / per-provider / per-project breakdowns, and coverage status without ever persisting prompts or keys
 - stays instantly usable over pipes (`--json`, `--format table`) for CI and scripting
@@ -38,7 +38,7 @@ OpenCode 2 records rich token telemetry locally, but the raw message stream is n
 
 ## ✨ Highlights
 
-- **Unified multi-provider** — one snapshot, one schema, six provider accents (purple · orange · cyan · green · blue · yellow)
+- **Unified multi-provider** — one snapshot, one schema, provider accents (purple · orange · cyan · green · blue · yellow · white)
 - **Four exact windows** rendered responsively, from one row down to 20-column terminals
 - **CodeBurn-inspired palette** — violet structure, orange focus, cyan inputs; `--no-color` / `NO_COLOR` safe
 - **Trend sparkline** per window, not one row per bucket
@@ -200,7 +200,7 @@ Options:
   --timezone <IANA>      Zone for local day / ISO week boundaries
   --project <id>         Restrict collection to an OpenCode project
   --cache-dir <path>     Override the normalized metadata cache directory
-  --source <provider>    Filter providers: opencode, codex, antigravity, pi, deepseek, freebuff, or all (repeatable)
+  --source <provider>    Filter providers: opencode, codex, antigravity, pi, deepseek, freebuff, vibe, or all (repeatable)
   --no-color             Disable ANSI colors
   -h, --help             Show help
   -v, --version          Show version
@@ -230,6 +230,7 @@ oc2token --source opencode --source codex  # two providers
 oc2token --source pi                    # only Pi sessions
 oc2token --source deepseek               # only DeepSeek Harness sessions
 oc2token --source freebuff               # only Freebuff CLI / Desktop sessions
+oc2token --source vibe                   # only Mistral Vibe sessions
 oc2token --source all                   # reset filter (default)
 oc2token doctor --source antigravity --json
 ```
@@ -252,10 +253,13 @@ oc2token --once --json --source codex | jq .totals.day.recorded_total
 | **pi** | Pi session JSONL (`$PI_CODING_AGENT_SESSION_DIR`, else `$PI_CODING_AGENT_DIR/sessions`, else `~/.pi/agent/sessions`) | file scan; assistant + `usage` entries; fork history skipped |
 | **deepseek** | DeepSeek Harness `dsh` sessions (`$DSH_HOME/sessions`, else `~/.dsh/sessions`) | newest `session[.vN].jsonl[.zstd]` generation; zstd frames decoded via Node or the `zstd` CLI |
 | **freebuff** | CLI `~/.config/manicode{,-dev,-staging}/projects/*/chats/*/chat-messages.json` (newer CLI `metadata.usage` exact; older CLI without valid `metadata.usage` estimated from message/tool text at ~4 chars/token for output, reasoning, and new-context input; Freebuff marker `base*-free`) and Desktop `~/.config/freebuff-desktop/projects/*/desktop-v2.db` (SQLite WAL; `FREEBUFF_DESKTOP_STATE_PATH` override; `messages.metrics_json` usage + `auto_run_decision_receipts.manager_json` usage exact; `outcome_json` ignored; harness codebuff only). CLI roots overridden by `FREEBUFF_CONFIG_DIR` / `FREEBUFF_DATA_DIR` / `CODEBUFF_DATA_DIR`. | file scan; JSON + SQLite (WAL) |
+| **vibe** | Mistral Vibe local sessions (`$VIBE_HOME/logs/session`, else `~/.vibe/logs/session`; `VIBE_SESSION_DIR` / `VIBE_SESSIONS_DIR` override) | file scan; `meta.json`, journal action usage, cumulative projection snapshots and generation checkpoints |
 
 Freebuff CLI estimation note: estimates are character-based approximations (~4 chars/token), not exact provider usage; newer CLI `metadata.usage` and Desktop persisted counters are exact.
 
-All six emit the same `UsageRecord` shape and are merged by `Aggregator → CachedUsageSource → Dashboard`. `doctor` reports each independently:
+Mistral Vibe note: `input_tokens` includes cached/cache-written input and `output_tokens` includes reasoning. OC2Token subtracts those subsets before summing the five disjoint buckets, deduplicates action results, and reconciles cumulative snapshots without counting them twice.
+
+All seven providers emit the same `UsageRecord` shape and are merged by `Aggregator → CachedUsageSource → Dashboard`. `doctor` reports each independently:
 
 ```sh
 oc2token doctor
@@ -266,6 +270,7 @@ oc2token doctor
 # ✓ pi: Found 3 Pi session file(s); usage found
 # ✓ deepseek: Found 2 DeepSeek session file(s); usage found
 # ✓ freebuff: Found 2 Freebuff session file(s); usage found
+# ✓ vibe: Found 5 Mistral Vibe session file(s); metadata JSON parse OK
 ```
 
 ---
@@ -358,24 +363,22 @@ All collection is local-first; no network calls besides the loopback OpenCode se
 ## 🧭 How it works
 
 ```
-┌─────────────┐  ┌─────────────┐  ┌──────────────┐  ┌────────┐  ┌──────────┐  ┌──────────┐
-│  opencode   │  │    codex    │  │ antigravity  │  │   pi   │  │ deepseek │  │ freebuff │
-│ transport   │  │   scanner   │  │   scanner    │  │ scanner│  │ scanner  │  │ scanner  │
-└──────┬──────┘  └──────┬──────┘  └──────┬───────┘  └───┬────┘  └────┬─────┘  └────┬─────┘
-       │                │                │              │            │             │
-       └────────────────┴────────────────┴──────────────┴────────────┴─────────────┘
-                        ▼
-                 ┌─────────────┐
-                 │ Aggregator  │  dedup by sessionID/messageID + tokenRevision
-                 └──────┬──────┘
-                        ▼
-                 ┌──────────────┐  file lock · schema 2 · atomic writes
-                 │ CachedUsage  │
-                 └──────┬──────┘
-                        ▼
-              ┌───────────────────┐
-              │  dashboard / json │  normalize → renderDashboard | renderTable | renderJSON
-              └───────────────────┘
+opencode transport ─┐
+codex scanner ──────┤
+antigravity scanner ┤
+pi scanner ─────────┤
+deepseek scanner ───┤
+freebuff scanner ───┼──► ┌─────────────┐
+vibe scanner ───────┘    │ Aggregator  │  dedup by sessionID/messageID + tokenRevision
+                         └──────┬──────┘
+                                ▼
+                         ┌──────────────┐  file lock · schema 2 · atomic writes
+                         │ CachedUsage  │
+                         └──────┬──────┘
+                                ▼
+                      ┌───────────────────┐
+                      │  dashboard / json │  normalize → renderDashboard | renderTable | renderJSON
+                      └───────────────────┘
 ```
 
 - Windows are derived with `Intl.DateTimeFormat` — including DST-aware local-day resolution.
@@ -405,6 +408,7 @@ src/
   pi/           session JSONL discovery & scanner
   deepseek/     dsh generation discovery, zstd frames & scanner
   freebuff/     Freebuff CLI JSON + Desktop SQLite discovery & scanner
+  vibe/         Mistral Vibe session/journal/generation discovery & scanner
   usage/        shared record-result finalization
   cache/        filesystem lock & store (schema 2)
   dashboard/    render, state, settings

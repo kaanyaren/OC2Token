@@ -671,7 +671,7 @@ function recordsAsBreakdown(
     let name: string | undefined;
     if (key === "provider") {
       // Unify on raw provider names ("opencode", "codex", "antigravity",
-      // "pi", "deepseek", "freebuff") to match Unified totalsByProvider keys. The vendor (openai, anthropic…)
+      // "pi", "deepseek", "freebuff", "vibe") to match Unified totalsByProvider keys. The vendor (openai, anthropic…)
       // lives in the model prefix ("openai/gpt-5") and is shown in the Models
       // breakdown — do NOT split "opencode" into its vendor here, otherwise
       // records-derived Providers ("openai") diverge from raw ("opencode").
@@ -763,7 +763,8 @@ function keyIsProvider(value: string): boolean {
     value === "antigravity" ||
     value === "pi" ||
     value === "deepseek" ||
-    value === "freebuff"
+    value === "freebuff" ||
+    value === "vibe"
   );
 }
 
@@ -788,7 +789,7 @@ function breakdownForWindow(
     const aliasMap = breakdownFromMap(aliasScoped);
     if (aliasMap !== null) return aliasMap;
     const aliasGlobal = asRecord(root.totalsByProvider ?? {});
-    const hasProviderKeys = ["opencode", "codex", "antigravity", "pi", "deepseek", "freebuff"].some(
+    const hasProviderKeys = ["opencode", "codex", "antigravity", "pi", "deepseek", "freebuff", "vibe"].some(
       (provider) => provider in aliasGlobal,
     );
     if (hasProviderKeys) {

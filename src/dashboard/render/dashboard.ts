@@ -196,6 +196,7 @@ function providerAccent(name: string, color: boolean, bright = false): (value: s
   if (key === "pi") return (value: string) => themeGreen(value, color, bright);
   if (key === "deepseek") return (value: string) => themeBlue(value, color, bright);
   if (key === "freebuff") return (value: string) => themeYellow(value, color);
+  if (key === "vibe") return (value: string) => themeWhite(value, color, bright);
   return (value: string) => themePurple(value, color, bright);
 }
 

@@ -1045,13 +1045,17 @@ test("footer token lookup resolves the word under a 1-based column", () => {
 
 test("provider settings migrate the legacy all-provider sets and keep explicit subsets", () => {
   // Existing settings may predate Pi, DeepSeek, or Freebuff; old full sets were "all".
-  const allProviders = ["opencode", "codex", "antigravity", "pi", "deepseek", "freebuff"];
+  const allProviders = ["opencode", "codex", "antigravity", "pi", "deepseek", "freebuff", "vibe"];
   assert.deepEqual(
     normalizeSettings({ enabledProviders: ["opencode", "codex", "antigravity"] }).enabledProviders,
     allProviders,
   );
   assert.deepEqual(
     normalizeSettings({ enabledProviders: ["opencode", "codex", "antigravity", "pi", "deepseek"] }).enabledProviders,
+    allProviders,
+  );
+  assert.deepEqual(
+    normalizeSettings({ enabledProviders: ["opencode", "codex", "antigravity", "pi", "deepseek", "freebuff"] }).enabledProviders,
     allProviders,
   );
   // An explicit subset stays a subset.
@@ -1077,6 +1081,7 @@ test("settings panel renders the freebuff provider row", () => {
     },
   });
   assert.match(plain, /○ freebuff/);
+  assert.match(plain, /○ vibe/);
 });
 
 test("freebuff provider records render in the provider breakdown with yellow accent", () => {
@@ -1549,6 +1554,7 @@ test("settings focus index order follows the rendered row order", () => {
     "○ pi",
     "○ deepseek",
     "○ freebuff",
+    "○ vibe",
     "◉ Providers table",
     "◉ Projects table",
     "◉ Live TPS",

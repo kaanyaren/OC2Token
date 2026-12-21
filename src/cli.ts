@@ -51,6 +51,7 @@ import { runAntigravityDoctor } from "./antigravity/doctor.js";
 import { runPiDoctor } from "./pi/doctor.js";
 import { runDeepSeekDoctor } from "./deepseek/doctor.js";
 import { runFreebuffDoctor } from "./freebuff/doctor.js";
+import { runVibeDoctor } from "./vibe/doctor.js";
 import {
   ALL_PROVIDER_KINDS,
   SETTINGS_DEFAULT_REFRESH_SECONDS,
@@ -131,7 +132,7 @@ Options:
   --timezone <IANA>      Time zone for local day and ISO week boundaries
   --project <id>         Restrict collection to an OpenCode project
   --cache-dir <path>     Override the normalized metadata cache directory
-  --source <provider>    Filter providers: opencode, codex, antigravity, pi, deepseek, freebuff, or all (repeatable)
+  --source <provider>    Filter providers: opencode, codex, antigravity, pi, deepseek, freebuff, vibe, or all (repeatable)
   --no-color             Disable ANSI colors
   -h, --help             Show this help
   -v, --version          Show the version
@@ -184,7 +185,7 @@ function parseArgs(args: readonly string[]): CliOptions | "help" | "version" {
         continue;
       }
       if (!isProviderKind(value)) {
-        failUsage(`Unknown source: ${value} (expected opencode, codex, antigravity, pi, deepseek, freebuff, or all)`);
+        failUsage(`Unknown source: ${value} (expected opencode, codex, antigravity, pi, deepseek, freebuff, vibe, or all)`);
       }
       filterProviders.add(value as ProviderKind);
       continue;
@@ -291,10 +292,9 @@ async function runDoctor(options: CliOptions, io: CliIO): Promise<number> {
   let version: string | undefined;
   let fingerprint: string | undefined;
 
-  // Pi, DeepSeek Harness, and Freebuff are newer optional stores. A default
-  // `doctor` (no --source flag) reports a missing store without failing the
-  // run; `--source pi` / `--source deepseek` / `--source freebuff` still
-  // treats absence as an error.
+  // Pi, DeepSeek Harness, Freebuff, and Mistral Vibe are newer optional stores.
+  // A default `doctor` (no --source flag) reports a missing store without
+  // failing the run; an explicit `--source` still treats absence as an error.
   const pushOptionalCheck = (check: {
     readonly name: ProviderKind;
     readonly ok: boolean;
@@ -359,9 +359,15 @@ async function runDoctor(options: CliOptions, io: CliIO): Promise<number> {
     })());
   }
 
+  if (shouldCheck("vibe")) {
+    tasks.push((async () => {
+      pushOptionalCheck(await runVibeDoctor());
+    })());
+  }
+
   await Promise.all(tasks);
 
-  // Deterministic order: opencode, codex, antigravity, pi, deepseek, freebuff
+  // Deterministic order: opencode, codex, antigravity, pi, deepseek, freebuff, vibe
   const order: Record<ProviderKind, number> = {
     opencode: 0,
     codex: 1,
@@ -369,6 +375,7 @@ async function runDoctor(options: CliOptions, io: CliIO): Promise<number> {
     pi: 3,
     deepseek: 4,
     freebuff: 5,
+    vibe: 6,
   };
   checks.sort((a, b) => order[a.name] - order[b.name]);
 

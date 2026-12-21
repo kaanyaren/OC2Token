@@ -25,6 +25,7 @@ export const ALL_PROVIDER_KINDS: readonly ProviderKind[] = [
   "pi",
   "deepseek",
   "freebuff",
+  "vibe",
 ] as const;
 
 /**
@@ -38,30 +39,29 @@ const LEGACY_ALL_PROVIDER_KIND_SETS: readonly (readonly ProviderKind[])[] = [
   ["opencode", "codex", "antigravity"],
   // Before Freebuff support.
   ["opencode", "codex", "antigravity", "pi", "deepseek"],
+  // Before Mistral Vibe support.
+  ["opencode", "codex", "antigravity", "pi", "deepseek", "freebuff"],
 ];
 
 /**
- * Settings focus rows, numbered in the order the panel *renders* them:
- * providers (0-5) -> display toggles (6-8) -> TPS size (9) -> TPS update rate
- * (10) -> card slots (11-16) -> card count (17) -> refresh interval (18).
- * Total focusable rows: 19 (0-18).
+ * Settings focus rows follow the panel render order: providers -> display
+ * toggles -> TPS size/rate -> card slots -> card count -> refresh interval.
+ * Derive the offsets from the provider list so adding a provider cannot make
+ * keyboard/mouse focus drift away from the rendered rows.
  *
  * All six slot rows always render; slots at or past the visible count are
  * dimmed placeholders so the indices below never shift when toggling
  * between four and six cards.
- *
- * `focusedIndex` cycles these with Tab/arrows, so the index order must match
- * the render order or navigation appears to skip rows.
  */
 export const SETTINGS_ROWS = {
   providers: 0,
-  tables: 6,
-  liveTpsSize: 9,
-  liveTpsRate: 10,
-  cards: 11,
-  cardCount: 17,
-  refresh: 18,
-  count: 19,
+  tables: ALL_PROVIDER_KINDS.length,
+  liveTpsSize: ALL_PROVIDER_KINDS.length + 3,
+  liveTpsRate: ALL_PROVIDER_KINDS.length + 4,
+  cards: ALL_PROVIDER_KINDS.length + 5,
+  cardCount: ALL_PROVIDER_KINDS.length + 11,
+  refresh: ALL_PROVIDER_KINDS.length + 12,
+  count: ALL_PROVIDER_KINDS.length + 13,
 } as const;
 
 export interface DashboardSettings {

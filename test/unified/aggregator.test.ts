@@ -62,7 +62,7 @@ function emptyProviderResult(source: "codex" | "antigravity" | "message-scan"): 
     coverage: { complete: true, sessionsDiscovered: 0, sessionsScanned: 0, sessionsSkipped: 0, pagesRead: 0, jobsRetried: 0, provisionalMessages: 0, errors: [] },
   };
 }
-function fixtureResult(provider: "opencode" | "codex" | "antigravity" | "pi" | "deepseek" | "freebuff", input: number): CollectionResult {
+function fixtureResult(provider: "opencode" | "codex" | "antigravity" | "pi" | "deepseek" | "freebuff" | "vibe", input: number): CollectionResult {
   const wins = windows();
   const rec = createUsageRecord({
     sessionID: `${provider}-session`,
@@ -172,6 +172,19 @@ test("UnifiedUsageSource collects injected freebuff source", async () => {
   assert.equal(result.source, "freebuff");
   const freebuff = result.providersByWindow?.day?.find((p) => p.name === "freebuff");
   assert.equal(freebuff?.totals.input, 5);
+});
+
+test("UnifiedUsageSource collects injected vibe source", async () => {
+  const unified = new UnifiedUsageSource(
+    sourceReturning(emptyProviderResult("codex")),
+    sourceReturning(emptyProviderResult("codex")),
+    sourceReturning(emptyProviderResult("antigravity")),
+    { vibe: sourceReturning(fixtureResult("vibe", 7)) },
+  );
+  const result = await unified.collect(request());
+  assert.equal(result.source, "vibe");
+  const vibe = result.providersByWindow?.day?.find((provider) => provider.name === "vibe");
+  assert.equal(vibe?.totals.input, 7);
 });
 
 test("UnifiedUsageSource filterProviders limits collection", async () => {

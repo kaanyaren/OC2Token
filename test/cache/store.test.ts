@@ -75,6 +75,29 @@ test("round-trips normalized records through an atomic manifest", async () => {
   });
 });
 
+test("round-trips Mistral Vibe provider records", async () => {
+  await withDirectory(async (directory) => {
+    const record = createUsageRecord({
+      sessionID: "vibe-session",
+      messageID: "vibe-message",
+      createdAt: new Date("2026-09-02T09:30:00.000Z"),
+      model: "mistral-test",
+      tokens: { input: 10, output: 5, reasoning: 1, cacheRead: 2, cacheWrite: 3 },
+      observedAt: fixedNow,
+      completeness: "final",
+      provider: "vibe",
+    });
+    const original = { ...snapshot(), source: "vibe" as const, records: [record] };
+    const store = new NormalizedCacheStore(directory);
+    assert.equal((await store.commitDetailed(original)).status, "committed");
+    const loaded = await store.readDetailed();
+    assert.equal(loaded.status, "available");
+    if (loaded.status !== "available") return;
+    assert.equal(loaded.records[0]?.provider, "vibe");
+    assert.equal(loaded.records[0]?.recorded_total, 21);
+  });
+});
+
 test("recovers OC2Token temp leftovers without touching unrelated files", async () => {
   await withDirectory(async (directory) => {
     const store = new NormalizedCacheStore(directory);
