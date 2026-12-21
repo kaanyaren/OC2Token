@@ -62,7 +62,7 @@ function emptyProviderResult(source: "codex" | "antigravity" | "message-scan"): 
     coverage: { complete: true, sessionsDiscovered: 0, sessionsScanned: 0, sessionsSkipped: 0, pagesRead: 0, jobsRetried: 0, provisionalMessages: 0, errors: [] },
   };
 }
-function fixtureResult(provider: "opencode" | "codex" | "antigravity" | "pi" | "deepseek", input: number): CollectionResult {
+function fixtureResult(provider: "opencode" | "codex" | "antigravity" | "pi" | "deepseek" | "freebuff", input: number): CollectionResult {
   const wins = windows();
   const rec = createUsageRecord({
     sessionID: `${provider}-session`,
@@ -159,6 +159,19 @@ test("UnifiedUsageSource deterministic sorting despite random completion order",
   assert.deepEqual(b.records.map((r) => r.provider), ["antigravity", "codex", "opencode"]);
   // Totals identical regardless of order
   assert.deepEqual(a.totalsByWindow, b.totalsByWindow);
+});
+
+test("UnifiedUsageSource collects injected freebuff source", async () => {
+  const unified = new UnifiedUsageSource(
+    sourceReturning(emptyProviderResult("codex")),
+    sourceReturning(emptyProviderResult("codex")),
+    sourceReturning(emptyProviderResult("antigravity")),
+    { freebuff: sourceReturning(fixtureResult("freebuff", 5)) },
+  );
+  const result = await unified.collect(request());
+  assert.equal(result.source, "freebuff");
+  const freebuff = result.providersByWindow?.day?.find((p) => p.name === "freebuff");
+  assert.equal(freebuff?.totals.input, 5);
 });
 
 test("UnifiedUsageSource filterProviders limits collection", async () => {

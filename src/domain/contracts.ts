@@ -10,9 +10,10 @@ export type CollectionSource =
   | "antigravity"
   | "pi"
   | "deepseek"
+  | "freebuff"
   | "unified";
 
-export type ProviderKind = "opencode" | "codex" | "antigravity" | "pi" | "deepseek";
+export type ProviderKind = "opencode" | "codex" | "antigravity" | "pi" | "deepseek" | "freebuff";
 
 /**
  * Coverage describes what a collection actually observed. `complete` means

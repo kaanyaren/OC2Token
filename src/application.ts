@@ -36,6 +36,7 @@ import { collectCodex } from "./codex/index.js";
 import { collectAntigravity } from "./antigravity/index.js";
 import { collectPi } from "./pi/index.js";
 import { collectDeepSeek } from "./deepseek/index.js";
+import { collectFreebuff } from "./freebuff/index.js";
 import {
   createNormalizedCacheStore,
   type NormalizedCacheStore,
@@ -512,14 +513,31 @@ export class DeepSeekFileSource implements UsageSource {
   }
 }
 
+export class FreebuffFileSource implements UsageSource {
+  constructor(
+    private readonly cliRoots?: ReadonlyArray<string>,
+    private readonly desktopProjectsDirectory?: string,
+  ) {}
+
+  async collect(request: CollectionRequest): Promise<CollectionResult> {
+    if (request.signal?.aborted) throw cancellationError();
+    return collectFreebuff(request, {
+      ...(this.cliRoots ? { cliRoots: this.cliRoots } : {}),
+      ...(this.desktopProjectsDirectory ? { desktopProjectsDirectory: this.desktopProjectsDirectory } : {}),
+    });
+  }
+}
+
 export interface UnifiedUsageSourceOptions {
   readonly filterProviders?: Set<ProviderKind>;
+  readonly freebuff?: UsageSource;
 }
 
 export class UnifiedUsageSource implements UsageSource {
   private filterProviders: Set<ProviderKind> | undefined;
   private readonly piSource: UsageSource | undefined;
   private readonly deepseekSource: UsageSource | undefined;
+  private readonly freebuffSource: UsageSource | undefined;
 
   constructor(
     readonly opencode: UsageSource,
@@ -552,6 +570,7 @@ export class UnifiedUsageSource implements UsageSource {
     }
     this.piSource = pi;
     this.deepseekSource = deepseek;
+    this.freebuffSource = options.freebuff;
     this.filterProviders =
       options.filterProviders === undefined || options.filterProviders.size === 0
         ? undefined
@@ -594,6 +613,9 @@ export class UnifiedUsageSource implements UsageSource {
     }
     if (shouldCollect("deepseek") && this.deepseekSource !== undefined) {
       tasks.push({ provider: "deepseek", source: this.deepseekSource });
+    }
+    if (shouldCollect("freebuff") && this.freebuffSource !== undefined) {
+      tasks.push({ provider: "freebuff", source: this.freebuffSource });
     }
 
     if (tasks.length === 0) {
@@ -723,7 +745,7 @@ export class UnifiedUsageSource implements UsageSource {
 
     for (const w of request.windows) {
       // Recomputed splits cover record-based sources (codex/antigravity/pi/
-      // deepseek/message-scan). Supplied splits from those same sources describe the
+      // deepseek/freebuff/message-scan). Supplied splits from those same sources describe the
       // SAME records, so merging both would double-count. Stats-only sources
       // (opencode stats, no records) have no recomputed coverage, so their
       // supplied splits must be preserved. Partition by records presence.
@@ -769,6 +791,7 @@ export class UnifiedUsageSource implements UsageSource {
       else if (sole === "antigravity") source = "antigravity";
       else if (sole === "pi") source = "pi";
       else if (sole === "deepseek") source = "deepseek";
+      else if (sole === "freebuff") source = "freebuff";
       else {
         const opencodeResult = successful.find((s) => s.provider === "opencode");
         source = opencodeResult?.result.source ?? "message-scan";
@@ -788,6 +811,7 @@ export class UnifiedUsageSource implements UsageSource {
         else if (soleTask.provider === "antigravity") source = "antigravity";
         else if (soleTask.provider === "pi") source = "pi";
         else if (soleTask.provider === "deepseek") source = "deepseek";
+        else if (soleTask.provider === "freebuff") source = "freebuff";
         else {
           const opencodeResult = successful.find((s) => s.provider === "opencode");
           source = opencodeResult?.result.source ?? "message-scan";
@@ -1002,6 +1026,8 @@ export interface ApplicationOptions extends OpenCodeAdapterOptions {
   readonly antigravityDirectory?: string;
   readonly piSessionsDirectory?: string;
   readonly deepseekSessionsDirectory?: string;
+  readonly freebuffCliRoots?: ReadonlyArray<string>;
+  readonly freebuffDesktopProjectsDirectory?: string;
   readonly filterProviders?: Set<ProviderKind>;
 }
 
@@ -1017,6 +1043,7 @@ export function createApplicationSource(options: ApplicationOptions = {}): {
   const antigravitySource = new AntigravityFileSource(options.antigravityDirectory);
   const piSource = new PiFileSource(options.piSessionsDirectory);
   const deepseekSource = new DeepSeekFileSource(options.deepseekSessionsDirectory);
+  const freebuffSource = new FreebuffFileSource(options.freebuffCliRoots, options.freebuffDesktopProjectsDirectory);
   const unifiedOptions =
     options.filterProviders === undefined ? undefined : { filterProviders: options.filterProviders };
   const unified = new UnifiedUsageSource(
@@ -1025,7 +1052,7 @@ export function createApplicationSource(options: ApplicationOptions = {}): {
     antigravitySource,
     piSource,
     deepseekSource,
-    unifiedOptions ?? {},
+    { ...(unifiedOptions ?? {}), freebuff: freebuffSource },
   );
   const store = createNormalizedCacheStore({ directory: options.cacheDirectory ?? defaultCacheDirectory() });
   return { adapter, unified, source: new CachedUsageSource(unified, store), store };

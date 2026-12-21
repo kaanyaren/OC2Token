@@ -21,6 +21,7 @@ import {
   themeOutUnderline,
   themePurple,
   themeWhite,
+  themeYellow,
   zebraRow,
 } from "./ansi.js";
 import {
@@ -194,6 +195,7 @@ function providerAccent(name: string, color: boolean, bright = false): (value: s
   if (key === "antigravity") return (value: string) => themeCyan(value, color, bright);
   if (key === "pi") return (value: string) => themeGreen(value, color, bright);
   if (key === "deepseek") return (value: string) => themeBlue(value, color, bright);
+  if (key === "freebuff") return (value: string) => themeYellow(value, color);
   return (value: string) => themePurple(value, color, bright);
 }
 

@@ -1043,11 +1043,16 @@ test("footer token lookup resolves the word under a 1-based column", () => {
   assert.equal(footerTokenAtX(line, 99), undefined);
 });
 
-test("provider settings migrate the legacy all-provider set and keep explicit subsets", () => {
-  // Existing settings predate Pi and DeepSeek; the old full set was "all".
+test("provider settings migrate the legacy all-provider sets and keep explicit subsets", () => {
+  // Existing settings may predate Pi, DeepSeek, or Freebuff; old full sets were "all".
+  const allProviders = ["opencode", "codex", "antigravity", "pi", "deepseek", "freebuff"];
   assert.deepEqual(
     normalizeSettings({ enabledProviders: ["opencode", "codex", "antigravity"] }).enabledProviders,
-    ["opencode", "codex", "antigravity", "pi", "deepseek"],
+    allProviders,
+  );
+  assert.deepEqual(
+    normalizeSettings({ enabledProviders: ["opencode", "codex", "antigravity", "pi", "deepseek"] }).enabledProviders,
+    allProviders,
   );
   // An explicit subset stays a subset.
   assert.deepEqual(normalizeSettings({ enabledProviders: ["opencode"] }).enabledProviders, ["opencode"]);
@@ -1055,6 +1060,72 @@ test("provider settings migrate the legacy all-provider set and keep explicit su
     normalizeSettings({ enabledProviders: ["opencode", "pi"] }).enabledProviders,
     ["opencode", "pi"],
   );
+});
+
+test("settings panel renders the freebuff provider row", () => {
+  const plain = renderDashboard(fixture(), {
+    isTTY: false,
+    color: false,
+    width: 100,
+    selectedWindow: "day",
+    settings: {
+      visible: true,
+      enabledProviders: ["opencode"],
+      refreshIntervalSeconds: 300,
+      focusedIndex: SETTINGS_ROWS.refresh,
+      visibleCards: ["15m", "hour", "day", "week"],
+    },
+  });
+  assert.match(plain, /○ freebuff/);
+});
+
+test("freebuff provider records render in the provider breakdown with yellow accent", () => {
+  const record = createUsageRecord({
+    sessionID: "freebuff-session",
+    messageID: "freebuff-message",
+    createdAt: new Date("2026-09-02T09:55:00.000Z"),
+    model: "freebuff-model",
+    tokens: { input: 30, output: 12, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
+    observedAt: NOW,
+    completeness: "final",
+    provider: "freebuff",
+  });
+  const totals = toUsageTotals({ input: 30, output: 12, reasoning: 0, cacheRead: 0, cacheWrite: 0 });
+  const input = fixture({
+    source: "freebuff",
+    records: [record],
+    totalsByWindow: { hour: totals, day: totals, week: totals },
+  });
+
+  const plain = renderDashboard(input, {
+    isTTY: true,
+    color: false,
+    width: 100,
+    selectedWindow: "day",
+    now: NOW,
+  });
+  assert.match(plain, /◆ Providers/);
+  assert.match(plain, /freebuff\s+42/);
+  const json = toJSONSnapshot(input);
+  assert.equal(json.totalsByProvider.day.freebuff?.recorded_total, 42);
+
+  const previousNoColor = process.env.NO_COLOR;
+  delete process.env.NO_COLOR;
+  let colored: string;
+  try {
+    colored = renderDashboard(input, {
+      isTTY: true,
+      ansi: true,
+      color: true,
+      width: 100,
+      selectedWindow: "day",
+      now: NOW,
+    });
+  } finally {
+    if (previousNoColor === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = previousNoColor;
+  }
+  assert.ok(colored.includes(`${ANSI.yellow}freebuff`));
 });
 
 test("breakdown tables toggle from settings and default to shown", () => {
@@ -1477,6 +1548,7 @@ test("settings focus index order follows the rendered row order", () => {
     "○ antigravity",
     "○ pi",
     "○ deepseek",
+    "○ freebuff",
     "◉ Providers table",
     "◉ Projects table",
     "◉ Live TPS",

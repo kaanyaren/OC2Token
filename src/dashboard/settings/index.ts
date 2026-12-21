@@ -24,20 +24,27 @@ export const ALL_PROVIDER_KINDS: readonly ProviderKind[] = [
   "antigravity",
   "pi",
   "deepseek",
+  "freebuff",
 ] as const;
 
 /**
- * The provider set before Pi and DeepSeek Harness support. A persisted
- * `enabledProviders` containing exactly this set was the old "all" default, so
- * it migrates to the new full set instead of silently disabling the new
- * providers after an upgrade.
+ * Provider sets that were the old "all" default. A persisted
+ * `enabledProviders` containing exactly one of these sets migrates to the new
+ * full set instead of silently disabling the newly added providers after an
+ * upgrade.
  */
-const LEGACY_ALL_PROVIDER_KINDS: readonly ProviderKind[] = ["opencode", "codex", "antigravity"] as const;
+const LEGACY_ALL_PROVIDER_KIND_SETS: readonly (readonly ProviderKind[])[] = [
+  // Before Pi and DeepSeek Harness support.
+  ["opencode", "codex", "antigravity"],
+  // Before Freebuff support.
+  ["opencode", "codex", "antigravity", "pi", "deepseek"],
+];
 
 /**
  * Settings focus rows, numbered in the order the panel *renders* them:
- * providers (0-4) -> display toggles (5-7) -> TPS size (8) -> TPS update rate
- * (9) -> card slots (10-15) -> card count (16) -> refresh interval (17).
+ * providers (0-5) -> display toggles (6-8) -> TPS size (9) -> TPS update rate
+ * (10) -> card slots (11-16) -> card count (17) -> refresh interval (18).
+ * Total focusable rows: 19 (0-18).
  *
  * All six slot rows always render; slots at or past the visible count are
  * dimmed placeholders so the indices below never shift when toggling
@@ -48,13 +55,13 @@ const LEGACY_ALL_PROVIDER_KINDS: readonly ProviderKind[] = ["opencode", "codex",
  */
 export const SETTINGS_ROWS = {
   providers: 0,
-  tables: 5,
-  liveTpsSize: 8,
-  liveTpsRate: 9,
-  cards: 10,
-  cardCount: 16,
-  refresh: 17,
-  count: 18,
+  tables: 6,
+  liveTpsSize: 9,
+  liveTpsRate: 10,
+  cards: 11,
+  cardCount: 17,
+  refresh: 18,
+  count: 19,
 } as const;
 
 export interface DashboardSettings {
@@ -137,9 +144,9 @@ export function filterProvidersToEnabled(filterProviders?: Set<ProviderKind>): R
 export function normalizeEnabledProviders(value: unknown): ReadonlyArray<ProviderKind> {
   if (!Array.isArray(value)) return [...ALL_PROVIDER_KINDS];
   const filtered = value.filter(isProviderKind);
-  const legacyAll =
-    filtered.length === LEGACY_ALL_PROVIDER_KINDS.length &&
-    LEGACY_ALL_PROVIDER_KINDS.every((kind) => filtered.includes(kind));
+  const legacyAll = LEGACY_ALL_PROVIDER_KIND_SETS.some(
+    (set) => filtered.length === set.length && set.every((kind) => filtered.includes(kind)),
+  );
   if (legacyAll) return [...ALL_PROVIDER_KINDS];
   // Dedupe preserve order
   const seen = new Set<ProviderKind>();
