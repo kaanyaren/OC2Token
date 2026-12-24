@@ -513,38 +513,42 @@ function padRows(rows: ReadonlyArray<string>, count: number): string[] {
 
 function blockMeter(
   value: string,
-  label: string,
+  state: string,
   rows: 3 | 5,
   color: boolean,
   width: number,
   rateColor: string,
   active: boolean,
-  activeCount?: { readonly label: string; readonly digits: readonly string[] },
+  activeCount?: { readonly digits: readonly string[] },
 ): string[] | undefined {
   const digitRows = blockDigitRows(value, rows);
   const countRows = activeCount?.digits;
-  const gap = 6;
-  const tpsWidth = lineWidth(digitRows[0]!);
-  const countWidth = countRows === undefined ? 0 : Math.max(lineWidth(countRows[0]!), [...activeCount!.label].length);
-  const combinedWidth = tpsWidth + (countRows === undefined ? 2 + [...label].length : gap + countWidth);
-  if (width < 40 || combinedWidth > width) return undefined;
+  const left = "EST. LIVE TPS -";
+  const right = activeCount === undefined ? `- ${state.toUpperCase()}` : "- ACTIVE AGENTS";
+  const leftWidth = [...left].length + 2;
+  const rightWidth = 2 + [...right].length;
+  const separator = " || ";
+  const emptyCountWidth = 17;
+  const countWidth = countRows === undefined ? emptyCountWidth : lineWidth(countRows[0]!);
+  const groupWidth = lineWidth(digitRows[0]!) + separator.length + countWidth;
+  const middleWidth = width - leftWidth - rightWidth;
+  if (width < 40 || groupWidth > middleWidth) return undefined;
+  // Outer labels are anchored to the terminal edges; digit length changes only
+  // shift the centered group between them.
+  const groupOffset = Math.floor((middleWidth - groupWidth) / 2);
+  const trailing = middleWidth - groupOffset - groupWidth;
   const labelColor = active ? ANSI.purple : ANSI.purpleDim;
-  const prefix = " ".repeat(Math.max(0, Math.floor((width - combinedWidth) / 2)));
-  const countPad = countRows === undefined ? 0 : Math.floor((countWidth - lineWidth(countRows[0]!)) / 2);
-  const digitLines = digitRows.map((row, index) =>
-    prefix +
-    paint(row, rateColor, color) +
-    (countRows === undefined
-      ? ""
-      : " ".repeat(gap + countPad) + paint(countRows[index]!, rateColor, color)),
-  );
-  // Captions sit on their own row below both numbers, never over a digit.
-  const caption = countRows === undefined
-    ? paint(label, labelColor, color)
-    : paint(centerText("EST. LIVE TPS", tpsWidth), labelColor, color) +
-      " ".repeat(gap) +
-      paint(centerText(activeCount!.label, countWidth), labelColor, color);
-  return [...digitLines, prefix + caption];
+  const middle = Math.floor(rows / 2);
+  return digitRows.map((row, index) => {
+    const text = index === middle;
+    return (text ? paint(left, labelColor, color) : " ".repeat([...left].length)) +
+      " ".repeat(2 + groupOffset) +
+      paint(row, rateColor, color) +
+      (text ? paint(separator, labelColor, color) : " ".repeat(separator.length)) +
+      (countRows === undefined ? " ".repeat(emptyCountWidth) : paint(countRows[index]!, rateColor, color)) +
+      " ".repeat(trailing + 2) +
+      (text ? paint(right, labelColor, color) : " ".repeat([...right].length));
+  });
 }
 
 const XTERM_CUBE_LEVELS = [0, 95, 135, 175, 215, 255] as const;
@@ -638,7 +642,6 @@ export function renderLiveTps(live: LiveTpsView, color: boolean, width: number, 
   // value crosses magnitude boundaries (9.9 -> 10.0) or decays.
   const value = numeric.padStart(5, " ");
   const state = live.available === false ? "n/a" : "idle";
-  const label = `EST. LIVE TPS · ${state}`;
   const average = live.averageTps ?? 0;
   const rateColor = active
     ? live.rateLevel !== undefined && Number.isFinite(live.rateLevel)
@@ -651,12 +654,14 @@ export function renderLiveTps(live: LiveTpsView, color: boolean, width: number, 
 
   if (size === 1) return [centerText(paint(compact, rateColor, color), safeWidth)];
 
+  // Fixed three-digit slot keeps the surrounding labels pinned even when the
+  // active agent count grows from 1 to 3 digits.
   const activeCount = active
-    ? { label: "ACTIVE AGENTS", digits: blockDigitRows(String(live.activeSessions), size) }
+    ? { digits: blockDigitRows(String(Math.min(live.activeSessions, 999)).padStart(3, " "), size) }
     : undefined;
-  const block = blockMeter(value, label, size, color, safeWidth, rateColor, active, activeCount);
+  const block = blockMeter(value, state, size, color, safeWidth, rateColor, active, activeCount);
   if (block !== undefined) return block;
-  return padRows([centerText(paint(compact, rateColor, color), safeWidth)], size + 1);
+  return padRows([centerText(paint(compact, rateColor, color), safeWidth)], size);
 }
 
 function graphTimeLabel(date: Date, timezone: string): string {

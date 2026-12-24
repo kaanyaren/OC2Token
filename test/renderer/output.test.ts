@@ -263,7 +263,9 @@ test("live TPS banner sits under the cards and falls back when narrow", () => {
     now: NOW,
     liveTps: live,
   });
-  assert.match(wide, /EST\. LIVE TPS {6}ACTIVE AGENTS/);
+  assert.match(wide, /EST\. LIVE TPS -/);
+  assert.match(wide, /\|\|/);
+  assert.match(wide, /- ACTIVE AGENTS/);
   assert.match(wide, /█/);
   assert.ok(wide.indexOf("EST. LIVE TPS") < wide.indexOf("Trend ·"));
 
@@ -313,7 +315,8 @@ test("live TPS banner sits under the cards and falls back when narrow", () => {
     now: NOW,
     liveTps: { available: false, tps: 0, activeSessions: 0 },
   });
-  assert.match(absentService, /EST\. LIVE TPS · n\/a/);
+  assert.match(absentService, /EST\. LIVE TPS -/);
+  assert.match(absentService, /- N\/A/);
 
   const idle = renderDashboard(fixture(), {
     isTTY: true,
@@ -322,7 +325,7 @@ test("live TPS banner sits under the cards and falls back when narrow", () => {
     now: NOW,
     liveTps: { available: true, tps: 0, activeSessions: 0 },
   });
-  assert.match(idle, /EST\. LIVE TPS · idle/);
+  assert.match(idle, /- IDLE/);
 
   // Active, idle, and unavailable reserve the same three rows, so the trend
   // and every table below stay at the same row.
@@ -368,7 +371,7 @@ test("live TPS size setting reserves 1, 3, or 5 rows", () => {
   ];
   for (const size of [1, 3, 5] as const) {
     for (const state of states) {
-      assert.equal(renderLiveTps(state, false, 100, size).length, size === 1 ? 1 : size + 1);
+      assert.equal(renderLiveTps(state, false, 100, size).length, size);
     }
   }
 });
@@ -384,16 +387,17 @@ test("live TPS color adapts to the 10-minute average", () => {
 test("live TPS block and compact widths stay stable across 9.9 and 10.0", () => {
   const blockA = renderLiveTps({ available: true, tps: 9.9, activeSessions: 1, averageTps: 10 }, false, 100, 3);
   const blockB = renderLiveTps({ available: true, tps: 10.0, activeSessions: 1, averageTps: 10 }, false, 100, 3);
-  assert.equal(blockA.length, 4);
-  assert.equal(blockB.length, 4);
-  for (const row of [0, 1, 2, 3]) {
+  assert.equal(blockA.length, 3);
+  assert.equal(blockB.length, 3);
+  for (const row of [0, 1, 2]) {
     const lineA = blockA[row]!;
     const lineB = blockB[row]!;
     // Right-aligned digits move inside the fixed slot; the row footprint and
-    // caption position must stay identical so nothing shifts sideways.
+    // edge labels must stay identical so nothing shifts sideways.
     assert.equal(lineA.length, lineB.length, `row ${row} width drift`);
-    if (row === 3) {
-      assert.equal(lineA.indexOf("EST."), lineB.indexOf("EST."), "caption center drift");
+    if (row === 1) {
+      assert.equal(lineA.indexOf("EST."), lineB.indexOf("EST."), "left label drift");
+      assert.equal(lineA.indexOf("ACTIVE AGENTS"), lineB.indexOf("ACTIVE AGENTS"), "right label drift");
     }
   }
 
@@ -404,23 +408,33 @@ test("live TPS block and compact widths stay stable across 9.9 and 10.0", () => 
   assert.equal(compactA.length, compactB.length);
 });
 
-test("active agent count uses the same block font and size, with captions on their own row", () => {
+test("edge labels stay pinned while TPS and active count use the same block font", () => {
   const expected: Record<3 | 5, readonly string[]> = {
     3: ["▀▀▀▀█", "█▀▀▀▀", "█▄▄▄▄"],
     5: ["█████", "    █", "█████", "█    ", "█████"],
   };
-  for (const size of [3, 5] as const) {
-    const lines = renderLiveTps({ available: true, tps: 42.3, activeSessions: 2, averageTps: 10 }, false, 100, size);
-    assert.equal(lines.length, size + 1);
-    for (let row = 0; row < size; row += 1) {
-      assert.doesNotMatch(lines[row]!, /EST\.|ACTIVE/);
-      assert.ok(lines[row]!.endsWith(" ".repeat(10) + expected[size]![row]), `size ${size} row ${row}`);
-    }
-    assert.match(lines[size]!, /EST\. LIVE TPS {6}ACTIVE AGENTS/);
-    assert.doesNotMatch(lines[size]!, /[█▀▄]/);
+  const banner = (tps: number, activeSessions: number, size: 3 | 5) =>
+    renderLiveTps({ available: true, tps, activeSessions, averageTps: 10 }, false, 100, size);
 
+  for (const size of [3, 5] as const) {
+    const states = [banner(42.3, 2, size), banner(1234.5, 12, size), banner(0.05, 999, size)];
+    const middle = Math.floor(size / 2);
+    for (const lines of states) {
+      assert.equal(lines.length, size);
+      assert.equal(lines[middle]!.indexOf("EST. LIVE TPS -"), 0);
+      assert.equal(lines[middle]!.indexOf("- ACTIVE AGENTS"), 100 - "- ACTIVE AGENTS".length);
+      assert.ok(lines[middle]!.includes(" || "));
+      for (let row = 0; row < size; row += 1) {
+        assert.equal([...lines[row]!].length, 100);
+      }
+    }
+    // Active-count glyphs use the exact same face as TPS glyphs (digit 2).
+    const two = banner(42.3, 2, size);
+    for (let row = 0; row < size; row += 1) {
+      assert.ok(two[row]!.includes(expected[size]![row]), `size ${size} row ${row}`);
+    }
     const colored = renderLiveTps({ available: true, tps: 42.3, activeSessions: 2, averageTps: 10 }, true, 100, size);
-    assert.ok(colored[0]!.endsWith(`${ANSI.green}${expected[size]![0]}${ANSI.reset}`));
+    assert.ok(colored[0]!.includes(`${ANSI.green}${" ".repeat(12)}${expected[size]![0]}${ANSI.reset}`));
   }
 
   const compact = renderLiveTps({ available: true, tps: 42.3, activeSessions: 2 }, false, 40, 3).join("\n");
@@ -434,7 +448,7 @@ test("live TPS treats sub-threshold rates as idle instead of flickering", () => 
     100,
     3,
   ).join("\n");
-  assert.match(decaying, /EST\. LIVE TPS · idle/);
+  assert.match(decaying, /- IDLE/);
   assert.doesNotMatch(decaying, /ACTIVE/);
 
   const compact = renderLiveTps({ available: true, tps: 0.04, activeSessions: 1 }, false, 100, 1)[0]!;
