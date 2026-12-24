@@ -511,44 +511,30 @@ function padRows(rows: ReadonlyArray<string>, count: number): string[] {
   return Array.from({ length: count }, (_, index) => rows[index - top] ?? "");
 }
 
-function blockMeter(
-  value: string,
-  state: string,
-  rows: 3 | 5,
-  color: boolean,
+/**
+ * Card-styled metric box: block digits on top, label below, both right-aligned
+ * inside a fixed frame so a longer value never changes the box shape.
+ */
+function metricBox(
+  digitRows: readonly string[],
+  label: string,
   width: number,
-  rateColor: string,
-  active: boolean,
-  activeCount?: { readonly digits: readonly string[] },
+  color: boolean,
+  valueColor: string,
 ): string[] | undefined {
-  const digitRows = blockDigitRows(value, rows);
-  const countRows = activeCount?.digits;
-  const left = "EST. LIVE TPS -";
-  const right = activeCount === undefined ? `- ${state.toUpperCase()}` : "- ACTIVE AGENTS";
-  const leftWidth = [...left].length + 2;
-  const rightWidth = 2 + [...right].length;
-  const separator = " || ";
-  const emptyCountWidth = 17;
-  const countWidth = countRows === undefined ? emptyCountWidth : lineWidth(countRows[0]!);
-  const groupWidth = lineWidth(digitRows[0]!) + separator.length + countWidth;
-  const middleWidth = width - leftWidth - rightWidth;
-  if (width < 40 || groupWidth > middleWidth) return undefined;
-  // Outer labels are anchored to the terminal edges; digit length changes only
-  // shift the centered group between them.
-  const groupOffset = Math.floor((middleWidth - groupWidth) / 2);
-  const trailing = middleWidth - groupOffset - groupWidth;
-  const labelColor = active ? ANSI.purple : ANSI.purpleDim;
-  const middle = Math.floor(rows / 2);
-  return digitRows.map((row, index) => {
-    const text = index === middle;
-    return (text ? paint(left, labelColor, color) : " ".repeat([...left].length)) +
-      " ".repeat(2 + groupOffset) +
-      paint(row, rateColor, color) +
-      (text ? paint(separator, labelColor, color) : " ".repeat(separator.length)) +
-      (countRows === undefined ? " ".repeat(emptyCountWidth) : paint(countRows[index]!, rateColor, color)) +
-      " ".repeat(trailing + 2) +
-      (text ? paint(right, labelColor, color) : " ".repeat([...right].length));
-  });
+  const inner = Math.max(1, width - 4); // 1-column margin inside each border
+  const digitWidth = Math.max(...digitRows.map((row) => lineWidth(row)));
+  if (digitWidth > inner || lineWidth(label) > inner) return undefined;
+  const borderColor = ANSI.purpleDeep;
+  const frame = (content: string): string =>
+    paint("│", borderColor, color) + " " + content + " " + paint("│", borderColor, color);
+  const right = (value: string): string => " ".repeat(Math.max(0, inner - lineWidth(value))) + value;
+  return [
+    paint(border(width, "╭", "─", "╮"), borderColor, color),
+    ...digitRows.map((row) => frame(right(paint(row, valueColor, color)))),
+    frame(right(themePurple(label, color, true))),
+    paint(border(width, "╰", "─", "╯"), borderColor, color),
+  ];
 }
 
 const XTERM_CUBE_LEVELS = [0, 95, 135, 175, 215, 255] as const;
@@ -628,10 +614,10 @@ function thresholdRateColor(tps: number, average: number): string {
 }
 
 /**
- * Aggregate live TPS banner shown between the cards and the trend panel.
- * Every state (active, idle, unavailable) renders the same number of rows, so
- * content below never jumps. Narrow terminals fall back to the compact line
- * padded to the same height.
+ * Aggregate live TPS banner shown between the cards and the trend panel:
+ * two equal card-styled boxes (live TPS, active agents) with right-aligned
+ * block digits above each label. Every state reserves the same height, so
+ * content below never jumps. Narrow terminals fall back to the compact line.
  */
 export function renderLiveTps(live: LiveTpsView, color: boolean, width: number, size: LiveTpsSize = 3): string[] {
   const safeWidth = Math.max(1, width);
@@ -654,13 +640,19 @@ export function renderLiveTps(live: LiveTpsView, color: boolean, width: number, 
 
   if (size === 1) return [centerText(paint(compact, rateColor, color), safeWidth)];
 
-  // Fixed three-digit slot keeps the surrounding labels pinned even when the
-  // active agent count grows from 1 to 3 digits.
-  const activeCount = active
-    ? { digits: blockDigitRows(String(Math.min(live.activeSessions, 999)).padStart(3, " "), size) }
-    : undefined;
-  const block = blockMeter(value, state, size, color, safeWidth, rateColor, active, activeCount);
-  if (block !== undefined) return block;
+  const boxWidth = Math.floor((safeWidth - CARD_GAP) / 2);
+  const countValue = active ? String(Math.min(live.activeSessions, 999)).padStart(3, " ") : "0";
+  const tpsBox = metricBox(blockDigitRows(value, size), "EST. LIVE TPS", boxWidth, color, rateColor);
+  const countBox = metricBox(
+    blockDigitRows(countValue, size),
+    "ACTIVE AGENTS",
+    boxWidth,
+    color,
+    active ? rateColor : ANSI.purpleDim,
+  );
+  if (tpsBox !== undefined && countBox !== undefined) {
+    return composeCards([tpsBox, countBox], CARD_GAP);
+  }
   return padRows([centerText(paint(compact, rateColor, color), safeWidth)], size);
 }
 
