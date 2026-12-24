@@ -466,38 +466,15 @@ function mapGlyphs(
 
 const LIVE_TPS_GLYPHS_3 = mapGlyphs(stretchGlyph);
 
-// Smaller 3x4 face for the active session count: two half-block rows beside
-// the 3-row (or 5-row) TPS digits, so it reads as the same family at a glance.
-const LIVE_TPS_SMALL_GLYPHS: Readonly<Record<string, readonly string[]>> = {
-  "0": ["111", "101", "101", "111"],
-  "1": ["010", "110", "010", "011"],
-  "2": ["111", "001", "111", "100"],
-  "3": ["111", "001", "111", "001"],
-  "4": ["101", "101", "111", "001"],
-  "5": ["111", "100", "111", "001"],
-  "6": ["111", "100", "111", "101"],
-  "7": ["111", "001", "001", "001"],
-  "8": ["111", "101", "111", "101"],
-  "9": ["111", "101", "111", "001"],
-};
-
-function smallCountRows(count: number): readonly [string, string] {
-  const characters = [...String(count)];
-  return [
-    characters.map((character) => halfBlockRow(LIVE_TPS_SMALL_GLYPHS, character, 0)).join(" "),
-    characters.map((character) => halfBlockRow(LIVE_TPS_SMALL_GLYPHS, character, 1)).join(" "),
-  ];
-}
-
 function halfBlockRow(
   glyphs: Readonly<Record<string, readonly string[]>>,
   character: string,
   row: number,
 ): string {
   const glyph = glyphs[character];
-  if (glyph === undefined) return "";
+  if (glyph === undefined) return "     ";
   let result = "";
-  for (let column = 0; column < (glyph[0]?.length ?? 0); column += 1) {
+  for (let column = 0; column < 5; column += 1) {
     const top = glyph[row * 2]?.[column] === "1";
     const bottom = glyph[row * 2 + 1]?.[column] === "1";
     result += top && bottom ? "█" : top ? "▀" : bottom ? "▄" : " ";
@@ -509,6 +486,18 @@ function fullBlockRow(character: string, row: number): string {
   const glyph = LIVE_TPS_GLYPHS_5[character];
   if (glyph === undefined) return "     ";
   return [...(glyph[row] ?? "00000")].map((cell) => (cell === "1" ? "█" : " ")).join("");
+}
+
+/** Same block glyph face for the TPS value and the active session count. */
+function blockDigitRows(value: string, rows: 3 | 5): string[] {
+  return Array.from({ length: rows }, (_, row) =>
+    [...value]
+      .map((character) => {
+        if (rows === 3) return halfBlockRow(LIVE_TPS_GLYPHS_3, character, row);
+        return fullBlockRow(character, row);
+      })
+      .join(" "),
+  );
 }
 
 function centerText(value: string, width: number): string {
@@ -530,32 +519,31 @@ function blockMeter(
   width: number,
   rateColor: string,
   active: boolean,
-  smallCount?: { readonly caption: string; readonly rows: readonly [string, string] },
+  activeCount?: { readonly caption: string; readonly digits: readonly string[] },
 ): string[] | undefined {
-  const digitRows = Array.from({ length: rows }, (_, row) =>
-    [...value]
-      .map((character) => {
-        if (rows === 3) return halfBlockRow(LIVE_TPS_GLYPHS_3, character, row);
-        return fullBlockRow(character, row);
-      })
-      .join(" "),
-  );
-  const labelText = smallCount === undefined ? label : `${smallCount.caption}${smallCount.rows[0]} ACTIVE`;
+  const digitRows = blockDigitRows(value, rows);
+  const countRows = activeCount?.digits;
+  const caption = activeCount?.caption ?? "";
+  const labelText = countRows === undefined ? label : `${caption}${countRows[Math.floor(rows / 2)]!} ACTIVE`;
   const combinedWidth = lineWidth(digitRows[0]!) + 2 + [...labelText].length;
   if (width < 40 || combinedWidth > width) return undefined;
-  const labelColored = active ? themePurple(labelText, color) : paint(labelText, ANSI.purpleDim, color);
+  const labelColor = active ? ANSI.purple : ANSI.purpleDim;
   const prefix = " ".repeat(Math.max(0, Math.floor((width - combinedWidth) / 2)));
   const middle = Math.floor(rows / 2);
-  return digitRows.map(
-    (row, index) =>
+  return digitRows.map((row, index) => {
+    if (countRows === undefined) {
+      return prefix + paint(row, rateColor, color) + (index === middle ? "  " + paint(labelText, labelColor, color) : "");
+    }
+    const indent = " ".repeat(2 + [...caption].length);
+    return (
       prefix +
       paint(row, rateColor, color) +
-      (index === middle
-        ? "  " + labelColored
-        : index === middle + 1 && smallCount !== undefined
-          ? " ".repeat(2 + [...smallCount.caption].length) + themePurple(smallCount.rows[1], color)
-          : ""),
-  );
+      indent +
+      (index === middle ? paint(caption, labelColor, color) : "") +
+      paint(countRows[index]!, rateColor, color) +
+      (index === middle ? paint(" ACTIVE", labelColor, color) : "")
+    );
+  });
 }
 
 const XTERM_CUBE_LEVELS = [0, 95, 135, 175, 215, 255] as const;
@@ -663,10 +651,10 @@ export function renderLiveTps(live: LiveTpsView, color: boolean, width: number, 
 
   if (size === 1) return [centerText(paint(compact, rateColor, color), safeWidth)];
 
-  const smallCount = active
-    ? { caption, rows: smallCountRows(live.activeSessions) }
+  const activeCount = active
+    ? { caption, digits: blockDigitRows(String(live.activeSessions), size) }
     : undefined;
-  const block = blockMeter(value, label, size, color, safeWidth, rateColor, active, smallCount);
+  const block = blockMeter(value, label, size, color, safeWidth, rateColor, active, activeCount);
   if (block !== undefined) return block;
   return padRows([centerText(paint(compact, rateColor, color), safeWidth)], size);
 }

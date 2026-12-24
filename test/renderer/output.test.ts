@@ -263,7 +263,7 @@ test("live TPS banner sits under the cards and falls back when narrow", () => {
     now: NOW,
     liveTps: live,
   });
-  assert.match(wide, /EST\. LIVE TPS · ▀▀█ ACTIVE/);
+  assert.match(wide, /EST\. LIVE TPS · █▀▀▀▀ ACTIVE/);
   assert.match(wide, /█/);
   assert.ok(wide.indexOf("EST. LIVE TPS") < wide.indexOf("Trend ·"));
 
@@ -404,13 +404,23 @@ test("live TPS block and compact widths stay stable across 9.9 and 10.0", () => 
   assert.equal(compactA.length, compactB.length);
 });
 
-test("active agent count uses smaller block digits beside the live TPS digits", () => {
-  const lines = renderLiveTps({ available: true, tps: 42.3, activeSessions: 2 }, false, 100, 3);
-  assert.equal(lines.length, 3);
-  assert.match(lines[1]!, /EST\. LIVE TPS · ▀▀█ ACTIVE/);
-  assert.match(lines[2]!, /█▀▀$/);
-  // The count glyph is 2 rows tall and 3 columns wide, smaller than 3x5 TPS digits.
-  assert.equal([...lines[1]!.split("EST. LIVE TPS · ")[1]!.split(" ACTIVE")[0]!].length, 3);
+test("active agent count uses the same block font and size as live TPS digits", () => {
+  const expected: Record<3 | 5, readonly string[]> = {
+    3: ["▀▀▀▀█", "█▀▀▀▀", "█▄▄▄▄"],
+    5: ["█████", "    █", "█████", "█    ", "█████"],
+  };
+  for (const size of [3, 5] as const) {
+    const lines = renderLiveTps({ available: true, tps: 42.3, activeSessions: 2, averageTps: 10 }, false, 100, size);
+    assert.equal(lines.length, size);
+    for (let row = 0; row < size; row += 1) {
+      const line = lines[row]!;
+      const before = row === Math.floor(size / 2) ? "EST. LIVE TPS · " : " ".repeat(18);
+      assert.ok(line.includes(before + expected[size]![row] + (row === Math.floor(size / 2) ? " ACTIVE" : "")), `size ${size} row ${row}`);
+    }
+    const colored = renderLiveTps({ available: true, tps: 42.3, activeSessions: 2, averageTps: 10 }, true, 100, size);
+    const middle = Math.floor(size / 2);
+    assert.ok(colored[middle]!.includes(`${ANSI.green}${expected[size]![middle]}${ANSI.reset}`));
+  }
 
   const compact = renderLiveTps({ available: true, tps: 42.3, activeSessions: 2 }, false, 40, 3).join("\n");
   assert.match(compact, /EST\. LIVE TPS {2}42\.3 · 2 ACTIVE/);
