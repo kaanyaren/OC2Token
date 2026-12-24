@@ -263,7 +263,7 @@ test("live TPS banner sits under the cards and falls back when narrow", () => {
     now: NOW,
     liveTps: live,
   });
-  assert.match(wide, /EST\. LIVE TPS · █▀▀▀▀ ACTIVE/);
+  assert.match(wide, /EST\. LIVE TPS {6}ACTIVE AGENTS/);
   assert.match(wide, /█/);
   assert.ok(wide.indexOf("EST. LIVE TPS") < wide.indexOf("Trend ·"));
 
@@ -368,7 +368,7 @@ test("live TPS size setting reserves 1, 3, or 5 rows", () => {
   ];
   for (const size of [1, 3, 5] as const) {
     for (const state of states) {
-      assert.equal(renderLiveTps(state, false, 100, size).length, size);
+      assert.equal(renderLiveTps(state, false, 100, size).length, size === 1 ? 1 : size + 1);
     }
   }
 });
@@ -384,16 +384,16 @@ test("live TPS color adapts to the 10-minute average", () => {
 test("live TPS block and compact widths stay stable across 9.9 and 10.0", () => {
   const blockA = renderLiveTps({ available: true, tps: 9.9, activeSessions: 1, averageTps: 10 }, false, 100, 3);
   const blockB = renderLiveTps({ available: true, tps: 10.0, activeSessions: 1, averageTps: 10 }, false, 100, 3);
-  assert.equal(blockA.length, 3);
-  assert.equal(blockB.length, 3);
-  for (const row of [0, 1, 2]) {
+  assert.equal(blockA.length, 4);
+  assert.equal(blockB.length, 4);
+  for (const row of [0, 1, 2, 3]) {
     const lineA = blockA[row]!;
     const lineB = blockB[row]!;
     // Right-aligned digits move inside the fixed slot; the row footprint and
-    // label position must stay identical so nothing shifts sideways.
+    // caption position must stay identical so nothing shifts sideways.
     assert.equal(lineA.length, lineB.length, `row ${row} width drift`);
-    if (row === 1) {
-      assert.equal(lineA.indexOf("EST."), lineB.indexOf("EST."), "label center drift");
+    if (row === 3) {
+      assert.equal(lineA.indexOf("EST."), lineB.indexOf("EST."), "caption center drift");
     }
   }
 
@@ -404,22 +404,23 @@ test("live TPS block and compact widths stay stable across 9.9 and 10.0", () => 
   assert.equal(compactA.length, compactB.length);
 });
 
-test("active agent count uses the same block font and size as live TPS digits", () => {
+test("active agent count uses the same block font and size, with captions on their own row", () => {
   const expected: Record<3 | 5, readonly string[]> = {
     3: ["▀▀▀▀█", "█▀▀▀▀", "█▄▄▄▄"],
     5: ["█████", "    █", "█████", "█    ", "█████"],
   };
   for (const size of [3, 5] as const) {
     const lines = renderLiveTps({ available: true, tps: 42.3, activeSessions: 2, averageTps: 10 }, false, 100, size);
-    assert.equal(lines.length, size);
+    assert.equal(lines.length, size + 1);
     for (let row = 0; row < size; row += 1) {
-      const line = lines[row]!;
-      const before = row === Math.floor(size / 2) ? "EST. LIVE TPS · " : " ".repeat(18);
-      assert.ok(line.includes(before + expected[size]![row] + (row === Math.floor(size / 2) ? " ACTIVE" : "")), `size ${size} row ${row}`);
+      assert.doesNotMatch(lines[row]!, /EST\.|ACTIVE/);
+      assert.ok(lines[row]!.endsWith(" ".repeat(10) + expected[size]![row]), `size ${size} row ${row}`);
     }
+    assert.match(lines[size]!, /EST\. LIVE TPS {6}ACTIVE AGENTS/);
+    assert.doesNotMatch(lines[size]!, /[█▀▄]/);
+
     const colored = renderLiveTps({ available: true, tps: 42.3, activeSessions: 2, averageTps: 10 }, true, 100, size);
-    const middle = Math.floor(size / 2);
-    assert.ok(colored[middle]!.includes(`${ANSI.green}${expected[size]![middle]}${ANSI.reset}`));
+    assert.ok(colored[0]!.endsWith(`${ANSI.green}${expected[size]![0]}${ANSI.reset}`));
   }
 
   const compact = renderLiveTps({ available: true, tps: 42.3, activeSessions: 2 }, false, 40, 3).join("\n");

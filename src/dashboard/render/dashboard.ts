@@ -519,31 +519,32 @@ function blockMeter(
   width: number,
   rateColor: string,
   active: boolean,
-  activeCount?: { readonly caption: string; readonly digits: readonly string[] },
+  activeCount?: { readonly label: string; readonly digits: readonly string[] },
 ): string[] | undefined {
   const digitRows = blockDigitRows(value, rows);
   const countRows = activeCount?.digits;
-  const caption = activeCount?.caption ?? "";
-  const labelText = countRows === undefined ? label : `${caption}${countRows[Math.floor(rows / 2)]!} ACTIVE`;
-  const combinedWidth = lineWidth(digitRows[0]!) + 2 + [...labelText].length;
+  const gap = 6;
+  const tpsWidth = lineWidth(digitRows[0]!);
+  const countWidth = countRows === undefined ? 0 : Math.max(lineWidth(countRows[0]!), [...activeCount!.label].length);
+  const combinedWidth = tpsWidth + (countRows === undefined ? 2 + [...label].length : gap + countWidth);
   if (width < 40 || combinedWidth > width) return undefined;
   const labelColor = active ? ANSI.purple : ANSI.purpleDim;
   const prefix = " ".repeat(Math.max(0, Math.floor((width - combinedWidth) / 2)));
-  const middle = Math.floor(rows / 2);
-  return digitRows.map((row, index) => {
-    if (countRows === undefined) {
-      return prefix + paint(row, rateColor, color) + (index === middle ? "  " + paint(labelText, labelColor, color) : "");
-    }
-    const indent = " ".repeat(2 + [...caption].length);
-    return (
-      prefix +
-      paint(row, rateColor, color) +
-      indent +
-      (index === middle ? paint(caption, labelColor, color) : "") +
-      paint(countRows[index]!, rateColor, color) +
-      (index === middle ? paint(" ACTIVE", labelColor, color) : "")
-    );
-  });
+  const countPad = countRows === undefined ? 0 : Math.floor((countWidth - lineWidth(countRows[0]!)) / 2);
+  const digitLines = digitRows.map((row, index) =>
+    prefix +
+    paint(row, rateColor, color) +
+    (countRows === undefined
+      ? ""
+      : " ".repeat(gap + countPad) + paint(countRows[index]!, rateColor, color)),
+  );
+  // Captions sit on their own row below both numbers, never over a digit.
+  const caption = countRows === undefined
+    ? paint(label, labelColor, color)
+    : paint(centerText("EST. LIVE TPS", tpsWidth), labelColor, color) +
+      " ".repeat(gap) +
+      paint(centerText(activeCount!.label, countWidth), labelColor, color);
+  return [...digitLines, prefix + caption];
 }
 
 const XTERM_CUBE_LEVELS = [0, 95, 135, 175, 215, 255] as const;
@@ -624,9 +625,9 @@ function thresholdRateColor(tps: number, average: number): string {
 
 /**
  * Aggregate live TPS banner shown between the cards and the trend panel.
- * Every state (active, idle, unavailable) renders exactly the requested
- * number of rows, so content below never jumps. Narrow terminals fall back to
- * the compact line padded to the same height.
+ * Every state (active, idle, unavailable) renders the same number of rows, so
+ * content below never jumps. Narrow terminals fall back to the compact line
+ * padded to the same height.
  */
 export function renderLiveTps(live: LiveTpsView, color: boolean, width: number, size: LiveTpsSize = 3): string[] {
   const safeWidth = Math.max(1, width);
@@ -637,8 +638,7 @@ export function renderLiveTps(live: LiveTpsView, color: boolean, width: number, 
   // value crosses magnitude boundaries (9.9 -> 10.0) or decays.
   const value = numeric.padStart(5, " ");
   const state = live.available === false ? "n/a" : "idle";
-  const caption = "EST. LIVE TPS · ";
-  const label = active ? `${caption}${live.activeSessions} ACTIVE` : `${caption}${state}`;
+  const label = `EST. LIVE TPS · ${state}`;
   const average = live.averageTps ?? 0;
   const rateColor = active
     ? live.rateLevel !== undefined && Number.isFinite(live.rateLevel)
@@ -652,11 +652,11 @@ export function renderLiveTps(live: LiveTpsView, color: boolean, width: number, 
   if (size === 1) return [centerText(paint(compact, rateColor, color), safeWidth)];
 
   const activeCount = active
-    ? { caption, digits: blockDigitRows(String(live.activeSessions), size) }
+    ? { label: "ACTIVE AGENTS", digits: blockDigitRows(String(live.activeSessions), size) }
     : undefined;
   const block = blockMeter(value, label, size, color, safeWidth, rateColor, active, activeCount);
   if (block !== undefined) return block;
-  return padRows([centerText(paint(compact, rateColor, color), safeWidth)], size);
+  return padRows([centerText(paint(compact, rateColor, color), safeWidth)], size + 1);
 }
 
 function graphTimeLabel(date: Date, timezone: string): string {
