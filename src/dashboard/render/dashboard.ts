@@ -466,15 +466,38 @@ function mapGlyphs(
 
 const LIVE_TPS_GLYPHS_3 = mapGlyphs(stretchGlyph);
 
+// Smaller 3x4 face for the active session count: two half-block rows beside
+// the 3-row (or 5-row) TPS digits, so it reads as the same family at a glance.
+const LIVE_TPS_SMALL_GLYPHS: Readonly<Record<string, readonly string[]>> = {
+  "0": ["111", "101", "101", "111"],
+  "1": ["010", "110", "010", "011"],
+  "2": ["111", "001", "111", "100"],
+  "3": ["111", "001", "111", "001"],
+  "4": ["101", "101", "111", "001"],
+  "5": ["111", "100", "111", "001"],
+  "6": ["111", "100", "111", "101"],
+  "7": ["111", "001", "001", "001"],
+  "8": ["111", "101", "111", "101"],
+  "9": ["111", "101", "111", "001"],
+};
+
+function smallCountRows(count: number): readonly [string, string] {
+  const characters = [...String(count)];
+  return [
+    characters.map((character) => halfBlockRow(LIVE_TPS_SMALL_GLYPHS, character, 0)).join(" "),
+    characters.map((character) => halfBlockRow(LIVE_TPS_SMALL_GLYPHS, character, 1)).join(" "),
+  ];
+}
+
 function halfBlockRow(
   glyphs: Readonly<Record<string, readonly string[]>>,
   character: string,
   row: number,
 ): string {
   const glyph = glyphs[character];
-  if (glyph === undefined) return "     ";
+  if (glyph === undefined) return "";
   let result = "";
-  for (let column = 0; column < 5; column += 1) {
+  for (let column = 0; column < (glyph[0]?.length ?? 0); column += 1) {
     const top = glyph[row * 2]?.[column] === "1";
     const bottom = glyph[row * 2 + 1]?.[column] === "1";
     result += top && bottom ? "█" : top ? "▀" : bottom ? "▄" : " ";
@@ -507,6 +530,7 @@ function blockMeter(
   width: number,
   rateColor: string,
   active: boolean,
+  smallCount?: { readonly caption: string; readonly rows: readonly [string, string] },
 ): string[] | undefined {
   const digitRows = Array.from({ length: rows }, (_, row) =>
     [...value]
@@ -516,13 +540,21 @@ function blockMeter(
       })
       .join(" "),
   );
-  const combinedWidth = lineWidth(digitRows[0]!) + 2 + [...label].length;
+  const labelText = smallCount === undefined ? label : `${smallCount.caption}${smallCount.rows[0]} ACTIVE`;
+  const combinedWidth = lineWidth(digitRows[0]!) + 2 + [...labelText].length;
   if (width < 40 || combinedWidth > width) return undefined;
-  const labelColored = active ? themePurple(label, color) : paint(label, ANSI.purpleDim, color);
+  const labelColored = active ? themePurple(labelText, color) : paint(labelText, ANSI.purpleDim, color);
   const prefix = " ".repeat(Math.max(0, Math.floor((width - combinedWidth) / 2)));
   const middle = Math.floor(rows / 2);
   return digitRows.map(
-    (row, index) => prefix + paint(row, rateColor, color) + (index === middle ? "  " + labelColored : ""),
+    (row, index) =>
+      prefix +
+      paint(row, rateColor, color) +
+      (index === middle
+        ? "  " + labelColored
+        : index === middle + 1 && smallCount !== undefined
+          ? " ".repeat(2 + [...smallCount.caption].length) + themePurple(smallCount.rows[1], color)
+          : ""),
   );
 }
 
@@ -617,7 +649,8 @@ export function renderLiveTps(live: LiveTpsView, color: boolean, width: number, 
   // value crosses magnitude boundaries (9.9 -> 10.0) or decays.
   const value = numeric.padStart(5, " ");
   const state = live.available === false ? "n/a" : "idle";
-  const label = active ? `EST. LIVE TPS · ${live.activeSessions} ACTIVE` : `EST. LIVE TPS · ${state}`;
+  const caption = "EST. LIVE TPS · ";
+  const label = active ? `${caption}${live.activeSessions} ACTIVE` : `${caption}${state}`;
   const average = live.averageTps ?? 0;
   const rateColor = active
     ? live.rateLevel !== undefined && Number.isFinite(live.rateLevel)
@@ -630,7 +663,10 @@ export function renderLiveTps(live: LiveTpsView, color: boolean, width: number, 
 
   if (size === 1) return [centerText(paint(compact, rateColor, color), safeWidth)];
 
-  const block = blockMeter(value, label, size, color, safeWidth, rateColor, active);
+  const smallCount = active
+    ? { caption, rows: smallCountRows(live.activeSessions) }
+    : undefined;
+  const block = blockMeter(value, label, size, color, safeWidth, rateColor, active, smallCount);
   if (block !== undefined) return block;
   return padRows([centerText(paint(compact, rateColor, color), safeWidth)], size);
 }

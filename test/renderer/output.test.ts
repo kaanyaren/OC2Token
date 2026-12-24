@@ -263,7 +263,7 @@ test("live TPS banner sits under the cards and falls back when narrow", () => {
     now: NOW,
     liveTps: live,
   });
-  assert.match(wide, /EST\. LIVE TPS · 2 ACTIVE/);
+  assert.match(wide, /EST\. LIVE TPS · ▀▀█ ACTIVE/);
   assert.match(wide, /█/);
   assert.ok(wide.indexOf("EST. LIVE TPS") < wide.indexOf("Trend ·"));
 
@@ -402,6 +402,18 @@ test("live TPS block and compact widths stay stable across 9.9 and 10.0", () => 
   assert.match(compactA, /EST\. LIVE TPS {3}9\.9 · 1 ACTIVE/);
   assert.match(compactB, /EST\. LIVE TPS {2}10\.0 · 1 ACTIVE/);
   assert.equal(compactA.length, compactB.length);
+});
+
+test("active agent count uses smaller block digits beside the live TPS digits", () => {
+  const lines = renderLiveTps({ available: true, tps: 42.3, activeSessions: 2 }, false, 100, 3);
+  assert.equal(lines.length, 3);
+  assert.match(lines[1]!, /EST\. LIVE TPS · ▀▀█ ACTIVE/);
+  assert.match(lines[2]!, /█▀▀$/);
+  // The count glyph is 2 rows tall and 3 columns wide, smaller than 3x5 TPS digits.
+  assert.equal([...lines[1]!.split("EST. LIVE TPS · ")[1]!.split(" ACTIVE")[0]!].length, 3);
+
+  const compact = renderLiveTps({ available: true, tps: 42.3, activeSessions: 2 }, false, 40, 3).join("\n");
+  assert.match(compact, /EST\. LIVE TPS {2}42\.3 · 2 ACTIVE/);
 });
 
 test("live TPS treats sub-threshold rates as idle instead of flickering", () => {
