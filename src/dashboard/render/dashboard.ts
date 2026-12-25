@@ -614,6 +614,22 @@ function thresholdRateColor(tps: number, average: number): string {
 }
 
 /**
+ * Active-agent count color, evaluated independently of live TPS: green at 1,
+ * red at 10, interpolating through orange between them. Idle/unavailable
+ * callers pass ANSI.purpleDim directly so the agent count never inherits TPS
+ * color.
+ */
+function activeAgentsColor(count: number): string {
+  const c = Math.max(0, Math.min(10, count));
+  if (c <= 1) return ANSI.green;
+  if (c >= 10) return ANSI.red;
+  const amount = (c - 1) / 9;
+  const red = 255 * amount;
+  const green = 255 * (1 - amount);
+  return `\u001b[38;5;${nearestXterm256(red, green, 0)}m`;
+}
+
+/**
  * Aggregate live TPS banner shown between the cards and the trend panel:
  * two equal card-styled boxes (live TPS, active agents) with right-aligned
  * block digits above each label. Every state reserves the same height, so
@@ -648,7 +664,7 @@ export function renderLiveTps(live: LiveTpsView, color: boolean, width: number, 
     "ACTIVE AGENTS",
     boxWidth,
     color,
-    active ? rateColor : ANSI.purpleDim,
+    active ? activeAgentsColor(live.activeSessions) : ANSI.purpleDim,
   );
   if (tpsBox !== undefined && countBox !== undefined) {
     return composeCards([tpsBox, countBox], CARD_GAP);
